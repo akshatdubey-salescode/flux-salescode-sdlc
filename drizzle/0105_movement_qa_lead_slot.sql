@@ -1,1 +1,1 @@
-ALTER TYPE "public"."movement_slot" ADD VALUE 'qa_lead';
+ALTER TYPE "public"."movement_slot" ADD VALUE IF NOT EXISTS 'qa_lead';
