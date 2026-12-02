@@ -40,7 +40,7 @@ import { Label } from "@/components/ui/label";
 import { Markdown } from "@/components/ui/markdown";
 import { MultiSelect } from "@/components/ui/multi-select";
 import { cn } from "@/lib/utils";
-import { createApiToken, revokeApiToken } from "./actions";
+import { createApiToken, revokeApiToken, updateApiTokenScopes } from "./actions";
 
 export type TokenRow = {
   id: string;
@@ -139,6 +139,7 @@ export function TokenManager({
                 token={t}
                 projectById={projectById}
                 endpointByScope={endpointByScope}
+                endpoints={endpoints}
               />
             ))
           )}
@@ -216,10 +217,12 @@ function TokenItem({
   token: t,
   projectById,
   endpointByScope,
+  endpoints,
 }: {
   token: TokenRow;
   projectById: Map<string, ProjectOption>;
   endpointByScope: Map<string, EndpointInfo>;
+  endpoints: EndpointInfo[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -276,30 +279,145 @@ function TokenItem({
         </p>
       </div>
       {!isRevoked && (
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button variant="outline" size="sm" disabled={isPending} className="shrink-0">
-              Revoke
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Revoke &quot;{t.name}&quot;?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Any app using this token gets 401 errors from its next request. This can&apos;t be
-                undone. Create a new token if access is needed again.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={revoke}>
-                Revoke token
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <div className="flex shrink-0 gap-1.5">
+          <EditScopesDialog token={t} endpoints={endpoints} disabled={isPending} />
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="outline" size="sm" disabled={isPending} className="shrink-0">
+                Revoke
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Revoke &quot;{t.name}&quot;?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Any app using this token gets 401 errors from its next request. This can&apos;t be
+                  undone. Create a new token if access is needed again.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={revoke}>
+                  Revoke token
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
       )}
     </div>
+  );
+}
+
+function ScopeCheckboxes({
+  endpoints,
+  scopes,
+  onChange,
+  disabled,
+}: {
+  endpoints: EndpointInfo[];
+  scopes: string[];
+  onChange: (scopes: string[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      {endpoints.map((e) => (
+        <label key={e.scope} className="flex cursor-pointer items-start gap-2.5">
+          <Checkbox
+            className="mt-0.5"
+            checked={scopes.includes(e.scope)}
+            disabled={disabled}
+            onCheckedChange={(checked) =>
+              onChange(checked ? [...scopes, e.scope] : scopes.filter((s) => s !== e.scope))
+            }
+          />
+          <span className="space-y-0.5">
+            <span className="block text-sm text-zinc-900 dark:text-zinc-100">{e.title}</span>
+            {e.routes.map((r) => (
+              <span key={r.path} className="block font-mono text-xs text-zinc-500">
+                {r.method} {r.path}
+              </span>
+            ))}
+          </span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function EditScopesDialog({
+  token: t,
+  endpoints,
+  disabled,
+}: {
+  token: TokenRow;
+  endpoints: EndpointInfo[];
+  disabled: boolean;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [scopes, setScopes] = useState<string[]>(t.scopes);
+  const [error, setError] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const removed = t.scopes.filter((s) => !scopes.includes(s));
+  const unchanged = removed.length === 0 && scopes.every((s) => t.scopes.includes(s));
+
+  function save() {
+    setError(null);
+    startTransition(async () => {
+      const res = await updateApiTokenScopes(t.id, scopes);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
+      toast.success(`Updated endpoints for "${t.name}"`);
+      setOpen(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) {
+          setScopes(t.scopes);
+          setError(null);
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm" disabled={disabled} className="shrink-0">
+          Edit endpoints
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Edit endpoints for &quot;{t.name}&quot;</DialogTitle>
+          <DialogDescription>
+            The token itself doesn&apos;t change. New endpoints work on the app&apos;s next request.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <ScopeCheckboxes endpoints={endpoints} scopes={scopes} onChange={setScopes} disabled={isPending} />
+          {removed.length > 0 && (
+            <div className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+              <RiAlertLine className="mt-0.5 size-4 shrink-0" />
+              <span>Apps using this token will get 403 errors from the endpoints you untick.</span>
+            </div>
+          )}
+          {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+        </div>
+        <DialogFooter>
+          <Button onClick={save} disabled={isPending || scopes.length === 0 || unchanged}>
+            {isPending ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -439,30 +557,12 @@ function CreateTokenDialog({
 
               <div className="space-y-1.5">
                 <Label>Endpoints</Label>
-                <div className="space-y-2">
-                  {endpoints.map((e) => (
-                    <label key={e.scope} className="flex cursor-pointer items-start gap-2.5">
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={scopes.includes(e.scope)}
-                        disabled={isPending}
-                        onCheckedChange={(checked) =>
-                          setScopes((prev) =>
-                            checked ? [...prev, e.scope] : prev.filter((s) => s !== e.scope)
-                          )
-                        }
-                      />
-                      <span className="space-y-0.5">
-                        <span className="block text-sm text-zinc-900 dark:text-zinc-100">{e.title}</span>
-                        {e.routes.map((r) => (
-                          <span key={r.path} className="block font-mono text-xs text-zinc-500">
-                            {r.method} {r.path}
-                          </span>
-                        ))}
-                      </span>
-                    </label>
-                  ))}
-                </div>
+                <ScopeCheckboxes
+                  endpoints={endpoints}
+                  scopes={scopes}
+                  onChange={setScopes}
+                  disabled={isPending}
+                />
               </div>
 
               {needsProjects && (
