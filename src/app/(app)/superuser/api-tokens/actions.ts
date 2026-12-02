@@ -70,3 +70,26 @@ export async function revokeApiToken(id: string): Promise<{ error?: string }> {
   revalidatePath(PAGE_PATH);
   return {};
 }
+
+/**
+ * Replace a live token's scopes. The token string is unchanged, and scopes are
+ * read on every request (never cached), so this takes effect on the next call.
+ */
+export async function updateApiTokenScopes(id: string, scopes: string[]): Promise<{ error?: string }> {
+  await requireRole("SUPERUSER");
+  if (!isValidUuid(id)) return { error: "Token not found." };
+
+  const unique = [...new Set(scopes)];
+  if (unique.length === 0) return { error: "Pick at least one endpoint." };
+  if (unique.some((s) => !EXPOSED_SCOPES.has(s))) return { error: "Unknown endpoint scope." };
+
+  const updated = await db
+    .update(apiTokens)
+    .set({ scopes: unique })
+    .where(and(eq(apiTokens.id, id), isNull(apiTokens.revokedAt)))
+    .returning({ id: apiTokens.id });
+  if (updated.length === 0) return { error: "Token not found or already revoked." };
+
+  revalidatePath(PAGE_PATH);
+  return {};
+}
