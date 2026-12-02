@@ -94,6 +94,7 @@ Status, priority, type and label values match exactly and are case-sensitive. Fi
 - Fields that Jira left empty are \`null\`.
 - Fetch every page by increasing \`page\` while \`page < totalPages\`.
 - Results can be up to a few minutes behind Flux's latest Jira sync.
+- Inactive projects (\`project.isActive: false\`) still return their issues.
 
 ## Errors
 
