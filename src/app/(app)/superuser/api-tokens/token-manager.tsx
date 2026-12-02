@@ -61,7 +61,7 @@ export type EndpointInfo = {
   scope: string;
   title: string;
   routes: { method: string; path: string }[];
-  examplePath: string;
+  examplePath?: string;
   summary: string;
   projectScoped: boolean;
   docs: string;
@@ -350,7 +350,7 @@ function CreateTokenDialog({
   // A ready-to-run curl for the first granted API.
   const exampleCurl = useMemo(() => {
     if (!created) return "";
-    const endpoint = endpoints.find((e) => created.scopes.includes(e.scope));
+    const endpoint = endpoints.find((e) => created.scopes.includes(e.scope) && e.examplePath);
     if (!endpoint) return "";
     return `curl -H "Authorization: Bearer ${created.token}" \\\n  "${baseUrl}${endpoint.examplePath}"`;
   }, [created, endpoints, baseUrl]);

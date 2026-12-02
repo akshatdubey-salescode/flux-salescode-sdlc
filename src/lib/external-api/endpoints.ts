@@ -6,9 +6,11 @@
 
 import { BUGS_DOC } from "./docs/bugs";
 import { SLA_VIOLATIONS_DOC } from "./docs/sla-violations";
+import { SLA_RULES_WRITE_DOC } from "./docs/sla-rules-write";
+import { ISSUES_DOC } from "./docs/issues";
 
 export type ExposedRoute = {
-  method: "GET";
+  method: "GET" | "POST";
   /** Path template, shown in the UI. */
   path: string;
 };
@@ -18,8 +20,11 @@ export type ExposedEndpoint = {
   scope: string;
   title: string;
   routes: ExposedRoute[];
-  /** Route (with query) used for the "Try it" curl after creating a token. */
-  examplePath: string;
+  /**
+   * GET route (with query) used for the "Try it" curl after creating a token.
+   * Omitted for write-only scopes; their docs carry a full example instead.
+   */
+  examplePath?: string;
   summary: string;
   /** True if the routes read project data that a token's project list restricts. */
   projectScoped: boolean;
@@ -42,6 +47,23 @@ export const EXPOSED_ENDPOINTS: ExposedEndpoint[] = [
     summary: "Bugs for one or many projects (by Jira key) with every Bug Summary filter: date range, environment, owner, search, status, priority, sort and paging. Also SLA rule violations and the SLA rules behind them, per project (by Jira key). Includes a project list for key/name → id lookups.",
     projectScoped: true,
     docs: BUGS_DOC + SLA_VIOLATIONS_DOC,
+  },
+  {
+    scope: "issues:read",
+    title: "Jira issues by project key",
+    routes: [{ method: "GET", path: "/api/v1/issues?project={key}" }],
+    examplePath: "/api/v1/issues?project=PROM&pageSize=10",
+    summary: "A project's Jira issues by Jira key (e.g. PROM), with the Project Tracking filters: search, status, priority, type, assignee, reporter, labels, created and delivery dates, sort and paging.",
+    projectScoped: true,
+    docs: ISSUES_DOC,
+  },
+  {
+    scope: "sla-rules:write",
+    title: "Create SLA rules",
+    routes: [{ method: "POST", path: "/api/v1/sla-rules" }],
+    summary: "Create an SLA rule on a project (by Jira key): conditions, threshold, escalation and who to notify. Rules are attributed to the superuser who created the token.",
+    projectScoped: true,
+    docs: SLA_RULES_WRITE_DOC,
   },
 ];
 
