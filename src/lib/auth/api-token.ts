@@ -29,6 +29,8 @@ export type ApiTokenPrincipal = {
   scopes: string[];
   /** null = every project. */
   projectIds: string[] | null;
+  /** Superuser who minted the token; null if that user was removed. */
+  createdBy: string | null;
 };
 
 function jsonError(status: number, error: string, message: string) {
@@ -62,6 +64,7 @@ export async function authenticateApiToken(
       name: apiTokens.name,
       scopes: apiTokens.scopes,
       projectIds: apiTokens.projectIds,
+      createdBy: apiTokens.createdBy,
     })
     .from(apiTokens)
     .where(and(eq(apiTokens.tokenHash, hashApiToken(raw)), isNull(apiTokens.revokedAt)))
