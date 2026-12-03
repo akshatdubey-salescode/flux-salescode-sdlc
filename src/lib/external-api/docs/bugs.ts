@@ -94,6 +94,7 @@ These work on both bug routes. All are optional.
 | \`includeInvalid\` | \`true\` / \`false\` | \`false\` | Include bugs closed as "Not a bug" or "Can't Reproduce" |
 | \`status\` | \`all\` / \`open\` / \`closed\` | \`all\` | Open = not yet resolved |
 | \`priority\` | comma list of \`P1,P2,P3,Other\` | any | Priority buckets to keep |
+| \`source\` | \`all\` / \`customer\` / \`qa\` | \`all\` | Bug type. \`customer\` = customer-found (external): a Freshdesk ticket is linked in Jira. \`qa\` = QA-found (internal): no Freshdesk ticket |
 | \`sort\` | see below | \`priority\` | Sort column |
 | \`dir\` | \`asc\` / \`desc\` | \`asc\` | Sort direction |
 | \`limit\` | 1 to 5000 | \`1000\` | Page size |
@@ -120,6 +121,7 @@ An invalid value gets a \`400\` with a message saying which parameter is wrong.
   "environment": "Production",
   "rcaGiven": false,
   "rcaText": null,
+  "isCustomerFound": true,
   "ownerName": "Jane Doe",
   "ownerEmail": "jane@salescode.ai",
   "assigneeName": "John Roe",
@@ -135,6 +137,7 @@ An invalid value gets a \`400\` with a message saying which parameter is wrong.
 - \`total\` is the number of bugs matching the filters before paging. Fetch the next page with \`offset = offset + limit\` while \`offset + count < total\`.
 - \`ownerName\` is \`Missing Issue Owner\` when the Jira "Issue Owner" field is empty. The owner is never taken from the assignee.
 - \`jiraClosedAt\` is \`null\` while the bug is open.
+- \`isCustomerFound\` is \`true\` for a customer-found (external) bug, i.e. one with a Freshdesk ticket linked in Jira, and \`false\` for a QA-found (internal) bug. Filter on it with \`source\`.
 - Data is cached for a few minutes, so a change in Jira can take a short while to show.
 
 ## Errors
@@ -162,6 +165,13 @@ Open P1 and P2 production bugs in SC and DEV, most recently updated first:
 \`\`\`bash
 curl -H "Authorization: Bearer $FLUX_TOKEN" \\
   "{{BASE_URL}}/api/v1/bugs?projects=SC,DEV&status=open&priority=P1,P2&env=Production&sort=updated&dir=desc"
+\`\`\`
+
+Open customer-found (external) bugs of SC:
+
+\`\`\`bash
+curl -H "Authorization: Bearer $FLUX_TOKEN" \\
+  "{{BASE_URL}}/api/v1/bugs?projects=SC&source=customer&status=open"
 \`\`\`
 
 Every bug created in 2026 across all your projects, 500 at a time:

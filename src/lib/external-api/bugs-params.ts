@@ -19,6 +19,9 @@ export const BUGS_MAX_LIMIT = 5000;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PRIORITY_BUCKETS: BugPriorityBucket[] = ["P1", "P2", "P3", "Other"];
 
+export const BUG_SOURCES = ["all", "customer", "qa"] as const;
+export type BugSource = (typeof BUG_SOURCES)[number];
+
 export type BugsQuery = {
   start: string;
   end: string;
@@ -28,6 +31,8 @@ export type BugsQuery = {
   includeInvalid: boolean;
   status: "all" | "open" | "closed";
   priority: BugPriorityBucket[] | null;
+  /** customer = customer-found (external), qa = QA-found (internal). */
+  source: BugSource;
   sort: BugSortKey;
   dir: "asc" | "desc";
   limit: number;
@@ -96,6 +101,12 @@ export function parseBugsQuery(
     priority = out.length ? out : null;
   }
 
+  const rawSource = (get("source") ?? "all").toLowerCase();
+  if (!(BUG_SOURCES as readonly string[]).includes(rawSource)) {
+    return { ok: false, message: `'source' must be one of: ${BUG_SOURCES.join(", ")}.` };
+  }
+  const source = rawSource as BugSource;
+
   const rawSort = get("sort");
   if (rawSort !== null && !(BUG_SORT_KEYS as string[]).includes(rawSort)) {
     return { ok: false, message: `'sort' must be one of: ${BUG_SORT_KEYS.join(", ")}.` };
@@ -134,6 +145,7 @@ export function parseBugsQuery(
       includeInvalid,
       status: rawStatus,
       priority,
+      source,
       sort,
       dir: rawDir,
       limit,
@@ -144,7 +156,7 @@ export function parseBugsQuery(
 
 /**
  * Applies a parsed query to loaded rows: scope filters, detail filters,
- * status/priority, sort, then the page. Shared by the per-project and the
+ * status/priority/source, sort, then the page. Shared by the per-project and the
  * cross-project bug endpoints so both answer the same way.
  */
 export function applyBugsQuery(
@@ -155,7 +167,8 @@ export function applyBugsQuery(
   const detailed = applyBugDetailFilters(scoped, { owner: query.owner, q: query.q }).filter(
     (b) =>
       (query.status === "all" || (query.status === "open" ? b.isOpen : !b.isOpen)) &&
-      (!query.priority || query.priority.includes(b.priorityBucket))
+      (!query.priority || query.priority.includes(b.priorityBucket)) &&
+      (query.source === "all" || (query.source === "customer") === b.isCustomerFound)
   );
   const sorted = sortBugs(detailed, query.sort, query.dir);
   return { total: sorted.length, page: sorted.slice(query.offset, query.offset + query.limit) };

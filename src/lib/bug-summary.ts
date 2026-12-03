@@ -23,6 +23,12 @@ export type BugRow = {
   rcaGiven: boolean;
   /** Plain-text RCA content; null when not given (or no RCA field discovered). */
   rcaText: string | null;
+  /**
+   * Customer-found (external): the Jira Freshdesk-ticket field
+   * (FRESHDESK_CUSTOM_FIELD) is set. Otherwise QA-found (internal). Same rule
+   * as the bug board's "Customer-found only" filter.
+   */
+  isCustomerFound: boolean;
   /** Resolved owner: the Issue Owner field ONLY (never the assignee), else "Missing Issue Owner". */
   ownerName: string;
   /** Owner email (attribution key); null when the Issue Owner field is unset. */

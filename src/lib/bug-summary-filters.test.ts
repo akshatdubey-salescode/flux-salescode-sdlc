@@ -27,6 +27,7 @@ function bug(over: Partial<BugRow>): BugRow {
     environment: "Production",
     rcaGiven: false,
     rcaText: null,
+    isCustomerFound: false,
     ownerName: "Missing Issue Owner",
     ownerEmail: null,
     assigneeName: null,

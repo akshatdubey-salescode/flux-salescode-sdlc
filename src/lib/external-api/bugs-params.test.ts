@@ -18,6 +18,7 @@ test("defaults when no params are given", () => {
     includeInvalid: false,
     status: "all",
     priority: null,
+    source: "all",
     sort: "priority",
     dir: "asc",
     limit: BUGS_DEFAULT_LIMIT,
@@ -27,7 +28,7 @@ test("defaults when no params are given", () => {
 
 test("parses every filter", () => {
   const r = parse(
-    "start=2026-01-01&end=2026-06-30&env=Production&owner=a%40x.ai&q=crash&includeInvalid=true&status=open&priority=p1,P2&sort=updated&dir=desc&limit=50&offset=100"
+    "start=2026-01-01&end=2026-06-30&env=Production&owner=a%40x.ai&q=crash&includeInvalid=true&status=open&priority=p1,P2&source=Customer&sort=updated&dir=desc&limit=50&offset=100"
   );
   assert.ok(r.ok);
   assert.equal(r.query.env, "Production");
@@ -35,6 +36,7 @@ test("parses every filter", () => {
   assert.equal(r.query.includeInvalid, true);
   assert.equal(r.query.status, "open");
   assert.deepEqual(r.query.priority, ["P1", "P2"]);
+  assert.equal(r.query.source, "customer");
   assert.equal(r.query.sort, "updated");
   assert.equal(r.query.dir, "desc");
   assert.equal(r.query.limit, 50);
@@ -49,6 +51,7 @@ test("rejects bad input with a reason", () => {
     "includeInvalid=maybe",
     "status=pending",
     "priority=P9",
+    "source=external",
     "sort=random",
     "dir=up",
     "limit=0",
@@ -84,7 +87,7 @@ test("applyBugsQuery filters, sorts and pages", async () => {
   const base = {
     id: "x", summary: "", projectKey: "SC", projectName: "S", jiraBaseUrl: null, status: "Open",
     statusCategory: null, priority: "P2", priorityBucket: "P2" as const, environment: "Prod",
-    rcaGiven: false, rcaText: null, ownerName: "o", ownerEmail: null, assigneeName: null,
+    rcaGiven: false, rcaText: null, isCustomerFound: false, ownerName: "o", ownerEmail: null, assigneeName: null,
     assigneeEmail: null, isOpen: true, isInvalid: false, jiraCreatedAt: null, jiraUpdatedAt: null,
     jiraClosedAt: null,
   };
@@ -97,4 +100,28 @@ test("applyBugsQuery filters, sorts and pages", async () => {
   const out = applyBugsQuery(rows, r.query);
   assert.equal(out.total, 2);
   assert.deepEqual(out.page.map((b) => b.jiraKey), ["SC-3"]);
+});
+
+test("applyBugsQuery source filter splits customer-found from QA-found", async () => {
+  const { applyBugsQuery } = await import("./bugs-params");
+  const base = {
+    id: "x", summary: "", projectKey: "SC", projectName: "S", jiraBaseUrl: null, status: "Open",
+    statusCategory: null, priority: "P2", priorityBucket: "P2" as const, environment: "Prod",
+    rcaGiven: false, rcaText: null, isCustomerFound: false, ownerName: "o", ownerEmail: null,
+    assigneeName: null, assigneeEmail: null, isOpen: true, isInvalid: false, jiraCreatedAt: null,
+    jiraUpdatedAt: null, jiraClosedAt: null,
+  };
+  const rows = [
+    { ...base, jiraKey: "SC-1", isCustomerFound: true },
+    { ...base, jiraKey: "SC-2" },
+    { ...base, jiraKey: "SC-3", isCustomerFound: true },
+  ];
+  const keysFor = (qs: string) => {
+    const r = parse(`${qs}&sort=key`);
+    assert.ok(r.ok);
+    return applyBugsQuery(rows, r.query).page.map((b) => b.jiraKey);
+  };
+  assert.deepEqual(keysFor("source=customer"), ["SC-1", "SC-3"]);
+  assert.deepEqual(keysFor("source=qa"), ["SC-2"]);
+  assert.deepEqual(keysFor("source=all"), ["SC-1", "SC-2", "SC-3"]);
 });

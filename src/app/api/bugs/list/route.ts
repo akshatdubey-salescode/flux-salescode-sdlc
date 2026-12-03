@@ -39,7 +39,7 @@ const OWNER_EMAIL_SQL = `lower(COALESCE(
 // resolved shape — so "download while filtered" genuinely exports only what
 // the filters left on screen, not everything in the date range.
 
-type ExportBugRow = BugRow & { projectId: string; isCustomerFound: boolean };
+type ExportBugRow = BugRow & { projectId: string };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -85,8 +85,8 @@ export async function GET(request: NextRequest) {
       return true;
     });
 
-    // Strip the internal-only fields (projectId, isCustomerFound — used only
-    // for the filtering above) before handing rows to the client and, from
+    // Strip the internal-only field (projectId — used only for the
+    // filtering above) before handing rows to the client and, from
     // there, straight into /api/bugs/export's BugRow[] body.
     const bugs: BugRow[] = filtered.map((b): BugRow => ({
       id: b.id,
@@ -102,6 +102,7 @@ export async function GET(request: NextRequest) {
       environment: b.environment,
       rcaGiven: b.rcaGiven,
       rcaText: b.rcaText,
+      isCustomerFound: b.isCustomerFound,
       ownerName: b.ownerName,
       ownerEmail: b.ownerEmail,
       assigneeName: b.assigneeName,
