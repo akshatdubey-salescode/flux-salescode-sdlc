@@ -11,6 +11,7 @@ import {
   normalizeEmail,
 } from "@/lib/jira/scorecard-fields";
 import { rcaSummary } from "@/lib/jira/rca";
+import { FRESHDESK_CUSTOM_FIELD } from "@/lib/freshdesk/sync";
 import {
   BUG_ISSUE_TYPES,
   BUG_INVALID_STATUSES,
@@ -70,6 +71,18 @@ export async function ownedByConditions(emails: string[]): Promise<SQL> {
     clauses.push(sql`${jiraIssues.customFields}::text ILIKE ${`%${token}%`}`);
   }
   return or(...clauses)!;
+}
+
+/**
+ * Customer-found = the Freshdesk-ticket field holds a non-empty value. Mirrors
+ * the SQL `is_customer` check in /api/bugs (`custom_fields ? field AND
+ * value <> ''`): JSON null and "" both read as QA-found.
+ */
+function isCustomerFound(customFields: unknown): boolean {
+  if (!customFields || typeof customFields !== "object") return false;
+  const v = (customFields as Record<string, unknown>)[FRESHDESK_CUSTOM_FIELD];
+  if (v === null || v === undefined) return false;
+  return (typeof v === "string" ? v : JSON.stringify(v)) !== "";
 }
 
 /**
@@ -161,6 +174,7 @@ export async function loadBugRows(
       environment,
       rcaGiven: rca.given,
       rcaText: rca.text,
+      isCustomerFound: isCustomerFound(r.customFields),
       ownerName,
       ownerEmail,
       assigneeName: r.assigneeName?.trim() || null,
