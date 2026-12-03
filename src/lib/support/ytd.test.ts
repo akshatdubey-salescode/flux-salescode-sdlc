@@ -34,7 +34,6 @@ function mk(p: Partial<SupportTicketRow> = {}): SupportTicketRow {
     ownerSide: "salescode",
     storedCategory: "bug",
     fluxEta: null,
-    jiraDueDate: null,
     ...p,
   };
 }

@@ -15,7 +15,6 @@
 //   to the last update), else null (open).
 
 import { bugBoardPriorityBucket, isDoneOrCancelled } from "@/lib/bug-summary";
-import { extractDueDate } from "@/lib/jira/dates";
 import { BUG_ISSUE_TYPES } from "@/lib/scorecard/config";
 import type { OwnerSide, ReportTicketInput, SupportCategory } from "./types";
 
@@ -47,7 +46,6 @@ export type SupportTicketRow = ReportTicketInput & {
   ownerSide: OwnerSide;
   storedCategory: SupportCategory | null;
   fluxEta: string | null;
-  jiraDueDate: string | null;
 };
 
 export type RawSupportTicket = {
@@ -59,11 +57,9 @@ export type RawSupportTicket = {
   canonicalStatus: string | null;
   issueType: string;
   priority: string | null;
-  customFields: Record<string, unknown> | null;
   jiraCreatedAt: Date;
   jiraUpdatedAt: Date | null;
   completedAt: Date | null;
-  endDateFieldIds: string[] | null;
   storedCategory: SupportCategory | null;
   ownerSide: OwnerSide | null; // null = no support_tickets row yet
   raisedAt: Date | null;
@@ -78,13 +74,11 @@ export type RawSupportTicket = {
 };
 
 export function toSupportTicketRow(r: RawSupportTicket): SupportTicketRow {
-  const cf = r.customFields ?? {};
   const category: SupportCategory | null =
     r.storedCategory ??
     (BUG_ISSUE_TYPES.has(r.issueType.trim().toLowerCase()) ? "bug" : null);
   const jiraResolvedAt = jiraClosedAt(r.canonicalStatus, r.statusCategory, r.completedAt, r.jiraUpdatedAt);
   const resolvedAt = r.closedAt ?? jiraResolvedAt;
-  const jiraDueDate = extractDueDate(cf, r.endDateFieldIds);
   const events = (r.events ?? [])
     .map((e) => ({ side: e.side, at: e.at instanceof Date ? e.at : new Date(e.at) }))
     .sort((a, b) => a.at.getTime() - b.at.getTime());
@@ -101,7 +95,7 @@ export function toSupportTicketRow(r: RawSupportTicket): SupportTicketRow {
     rcaGiven: r.rcaShared === true,
     usersReported: r.usersReported,
     usersImpacted: r.usersImpacted,
-    eta: r.fluxEta ?? jiraDueDate,
+    eta: r.fluxEta, // Flux only; the Jira due date is not used (user decision, 2026-12-03)
     events,
     raisedAt: r.raisedAt,
     closedAt: r.closedAt,
@@ -112,6 +106,5 @@ export function toSupportTicketRow(r: RawSupportTicket): SupportTicketRow {
     ownerSide: r.ownerSide ?? "salescode",
     storedCategory: r.storedCategory,
     fluxEta: r.fluxEta,
-    jiraDueDate,
   };
 }

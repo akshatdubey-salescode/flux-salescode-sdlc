@@ -115,6 +115,9 @@ tickets), and the SLA clock only runs while a ticket is with Salescode.
    frequency as Friday every week; Dabur is client name: need option for that
    too." Settings get a client name, a subject template with placeholders, and
    a daily / weekly-on-a-weekday schedule.
+12. **ETA from Flux only (2026-12-03):** "I want ETA to be set from Flux,
+    not the Jira." The Jira due/end-date fallback is removed: a ticket's ETA is
+    the Flux value or empty ("–"), in the Tickets view, §4 and the Excel.
 
 ## Design
 
@@ -167,7 +170,7 @@ the first time anyone edits the ticket, or when the report builder first sees it
 | `rca_shared` | bool, default false. Toggled in Flux; the only source of "RCA Shared". *User decision, 2026-11-20.* |
 | `first_responded_at` | timestamptz, manually entered; must not be before the effective raised time |
 | `users_reported`, `users_impacted` | nullable ints |
-| `eta` | nullable date. When empty, the report falls back to the Jira end/due date (`endDateFieldIds`), then "—". |
+| `eta` | nullable date, set in Flux only. When empty the report shows "—" (the Jira due-date fallback was removed, user decision 2026-12-03). |
 | `updated_by`, `updated_at` | |
 
 **Categories.** The set is fixed in code and matches the report rows:
@@ -195,7 +198,7 @@ aggregation itself is unchanged. Clearing `raised_at` falls back to the Jira
 creation time; that is refused if it would put the first response before the
 ticket was raised. The Tickets view shows a **Raised (IST)** column next to
 "Created (IST)"; when no raised time is set it shows the Jira creation time
-muted, like the ETA cell's Jira due date.
+muted.
 
 **RCA shared** (*user decision, 2026-11-20*): a per-ticket Flux toggle
 (`rca_shared`, **RCA shared** switch next to Category in the Tickets view). The
@@ -361,7 +364,7 @@ windows bucket tickets by it too.
   Resolved (IST) | Resolution Time (office hrs) | Currently With | RCA Shared |
   Users Reported | Users Impacted | ETA. Times are IST ("20 Nov 2026, 15:22");
   durations are Salescode office-hour time (client-owned stretches excluded),
-  "–" when not yet responded/resolved; ETA is Flux's, else Jira's due date.
+  "–" when not yet responded/resolved; ETA is Flux's only.
   The header row is bold, filled, frozen and filtered.
 - **File name:** `Support tickets - {project} - {d MMM yyyy}.xlsx`, with
   `\ / : * ? " < > |` replaced by "-".
@@ -523,6 +526,6 @@ following `FEATURE_FLAGS`.
 - ~~Open = all open eligible tickets regardless of period.~~ Replaced by the user on 2026-11-20: Open = open tickets created in the period.
 - P3/P4 have no Open column, per the mock.
 - The footer says "Confidential", not "Internal Use Only".
-- ETA falls back to the Jira end/due date.
+- ~~ETA falls back to the Jira end/due date.~~ Removed 2026-12-03: ETA is set in Flux only.
 - Approvers get an internal "ready for approval" mail at 17:00.
 - The report is built every day, including weekends.

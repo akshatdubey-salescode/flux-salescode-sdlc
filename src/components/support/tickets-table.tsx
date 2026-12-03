@@ -58,7 +58,6 @@ export type SupportTicketDto = {
   ownerSide: OwnerSide;
   storedCategory: SupportCategory | null;
   fluxEta: string | null;
-  jiraDueDate: string | null;
 };
 
 type TicketsResponse = {
@@ -515,9 +514,8 @@ export function TicketsTable({ projectId }: { projectId: string }) {
                   <td className={TD}>
                     <EtaCell
                       fluxEta={t.fluxEta}
-                      jiraDueDate={t.jiraDueDate}
                       onCommit={(ymd) =>
-                        save(t, { eta: ymd }, { fluxEta: ymd, eta: ymd ?? t.jiraDueDate })
+                        save(t, { eta: ymd }, { fluxEta: ymd, eta: ymd })
                       }
                     />
                   </td>
@@ -634,8 +632,8 @@ function FirstResponseCell({
 }
 
 /**
- * Flux raised time (project timezone). When unset, shows the Jira creation time muted, like
- * the ETA cell shows the Jira due date; clearing falls back to it.
+ * Flux raised time (project timezone). When unset, shows the Jira creation time
+ * muted; clearing falls back to it.
  */
 function RaisedCell({
   raisedAt,
@@ -714,14 +712,12 @@ function ClosedCell({
   );
 }
 
-/** Flux ETA picker; shows the Jira due date (muted) when no Flux ETA is set. */
+/** Flux ETA picker. The ETA is set in Flux only; the Jira due date is not used. */
 function EtaCell({
   fluxEta,
-  jiraDueDate,
   onCommit,
 }: {
   fluxEta: string | null;
-  jiraDueDate: string | null;
   onCommit: (ymd: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -733,10 +729,6 @@ function EtaCell({
           <RiCalendarLine />
           {fluxEta ? (
             formatYmd(fluxEta)
-          ) : jiraDueDate ? (
-            <span className="text-muted-foreground" title="Jira due date">
-              {formatYmd(jiraDueDate)}
-            </span>
           ) : (
             <span className="text-muted-foreground">Set ETA</span>
           )}
@@ -746,7 +738,7 @@ function EtaCell({
         <Calendar
           mode="single"
           selected={fluxEta ? parseISO(fluxEta) : undefined}
-          defaultMonth={fluxEta ? parseISO(fluxEta) : jiraDueDate ? parseISO(jiraDueDate) : undefined}
+          defaultMonth={fluxEta ? parseISO(fluxEta) : undefined}
           onSelect={(d) => {
             setOpen(false);
             if (!d) return;
@@ -755,9 +747,7 @@ function EtaCell({
           }}
         />
         <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2">
-          <span className="text-[11px] text-muted-foreground">
-            {jiraDueDate ? `Jira due: ${formatYmd(jiraDueDate)}` : "No Jira due date"}
-          </span>
+          <span className="text-[11px] text-muted-foreground">ETA set in Flux</span>
           <Button
             variant="ghost"
             size="xs"

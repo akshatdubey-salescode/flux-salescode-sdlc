@@ -66,7 +66,7 @@ export type ReportTicketInput = {
   rcaGiven: boolean; // Flux rca_shared toggle
   usersReported: number | null;
   usersImpacted: number | null;
-  eta: string | null; // YYYY-MM-DD, Flux value or Jira due-date fallback
+  eta: string | null; // YYYY-MM-DD, set in Flux only (no Jira fallback since 2026-12-03)
   events: OwnershipEvent[]; // live (non-deleted) only
 };
 
@@ -149,5 +149,5 @@ export type YtdTicketRow = {
   rcaShared: boolean;
   usersReported: number | null;
   usersImpacted: number | null;
-  eta: string | null; // YYYY-MM-DD, Flux value or Jira due-date fallback
+  eta: string | null; // YYYY-MM-DD, set in Flux only (no Jira fallback since 2026-12-03)
 };
