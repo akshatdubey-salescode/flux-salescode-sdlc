@@ -16,11 +16,9 @@ function raw(over: Partial<RawSupportTicket> = {}): RawSupportTicket {
     canonicalStatus: null,
     issueType: "Task",
     priority: "High",
-    customFields: {},
     jiraCreatedAt: created,
     jiraUpdatedAt: updated,
     completedAt: null,
-    endDateFieldIds: null,
     storedCategory: null,
     ownerSide: null,
     raisedAt: null,
@@ -66,26 +64,15 @@ test("priority buckets with null -> P4", () => {
   assert.equal(toSupportTicketRow(raw({ priority: null })).priority, "P4");
 });
 
-test("eta: Flux value, else Jira due date, else null", () => {
+test("eta: the Flux value only; a Jira due date is ignored", () => {
   assert.equal(toSupportTicketRow(raw()).eta, null);
-  const withDue = toSupportTicketRow(raw({ customFields: { duedate: "2026-11-25" } }));
-  assert.equal(withDue.eta, "2026-11-25");
-  assert.equal(withDue.jiraDueDate, "2026-11-25");
-  const both = toSupportTicketRow(
-    raw({ customFields: { duedate: "2026-11-25" }, fluxEta: "2026-11-22" }),
-  );
-  assert.equal(both.eta, "2026-11-22");
-  assert.equal(both.fluxEta, "2026-11-22");
+  assert.equal(toSupportTicketRow(raw({ fluxEta: "2026-11-22" })).eta, "2026-11-22");
 });
 
 test("rcaGiven comes from the Flux rca_shared toggle only; the Jira RCA field is ignored", () => {
   assert.equal(toSupportTicketRow(raw()).rcaGiven, false); // no support_tickets row yet
   assert.equal(toSupportTicketRow(raw({ rcaShared: false })).rcaGiven, false);
   assert.equal(toSupportTicketRow(raw({ rcaShared: true })).rcaGiven, true);
-  assert.equal(
-    toSupportTicketRow(raw({ customFields: { customfield_rca: "  config drift " } })).rcaGiven,
-    false,
-  );
 });
 
 test("createdAt is the effective raised time: raisedAt when set, else Jira creation", () => {

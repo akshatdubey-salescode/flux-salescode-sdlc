@@ -127,6 +127,9 @@ end-to-end test, set it on your machine against a local database).
   counts, §4, the resolution clock and the Excel's Open/Closed and Resolved
   columns all follow it. It can't be in the future or before the effective
   raised time; clearing it goes back to the Jira closing time.
+- **ETA (Flux only, 2026-12-03).** `support_tickets.eta` (Tickets view → **ETA**)
+  is the only ETA source for the Tickets view, §4 and the Excel; the Jira
+  due/end-date field is no longer used. Unset → "–".
 - **RCA shared.** `support_tickets.rca_shared` (Tickets view → **RCA shared**
   switch) is the only source for §1's "RCA Shared" row and §3's new
   "RCA Shared" column. The Jira RCA field is no longer read. Reports stored
