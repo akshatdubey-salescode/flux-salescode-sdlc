@@ -8,6 +8,7 @@ import { BUGS_DOC } from "./docs/bugs";
 import { SLA_VIOLATIONS_DOC } from "./docs/sla-violations";
 import { SLA_RULES_WRITE_DOC } from "./docs/sla-rules-write";
 import { ISSUES_DOC } from "./docs/issues";
+import { SUPPORT_TICKETS_DOC } from "./docs/support-tickets";
 
 export type ExposedRoute = {
   method: "GET" | "POST";
@@ -56,6 +57,15 @@ export const EXPOSED_ENDPOINTS: ExposedEndpoint[] = [
     summary: "A project's Jira issues by Jira key (e.g. PROM), with the Project Tracking filters: search, status, priority, type, assignee, reporter, labels, created and delivery dates, sort and paging.",
     projectScoped: true,
     docs: ISSUES_DOC,
+  },
+  {
+    scope: "support:read",
+    title: "Support tickets",
+    routes: [{ method: "GET", path: "/api/v1/support/tickets?project={key}" }],
+    examplePath: "/api/v1/support/tickets?project=PROM",
+    summary: "A project's client support tickets by Jira key (e.g. PROM), as on the Support tab: priority, category, raised / first-response / closed times, ETA, current owner and hand-offs, RCA and users affected.",
+    projectScoped: true,
+    docs: SUPPORT_TICKETS_DOC,
   },
   {
     scope: "sla-rules:write",
