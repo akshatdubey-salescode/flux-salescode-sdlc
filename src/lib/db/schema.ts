@@ -1,4 +1,5 @@
 import type { RoundScope } from "@/lib/test-cases/scope";
+import type { ReleaseNotesContent } from "@/lib/release-notes/model";
 import type { SlaTargets, SupportReportData } from "@/lib/support/types";
 import {
   pgTable,
@@ -3348,3 +3349,74 @@ export const showcaseComments = pgTable(
 );
 
 export type ShowcaseComment = typeof showcaseComments.$inferSelect;
+
+// ---------------------------------------------------------------------------------------------
+// Release notes of a movement: one DOCUMENT per selection of Jiras, each with REVISIONS (1 = written by Flux, 2+ = edited by a person).
+// The .docx files live in the object store (S3 in production); these rows keep the content and the file keys.
+// ---------------------------------------------------------------------------------------------
+export const deliveryReleaseNotes = pgTable(
+  "delivery_release_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => deliveries.id, { onDelete: "cascade" }),
+    movementId: uuid("movement_id")
+      .notNull()
+      .references(() => deliveryMovements.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    releaseDate: date("release_date").notNull(),
+    // The Jiras the document was made from (the selection), for "use these Jiras again" and the list.
+    jiraKeys: text("jira_keys")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    createdBy: text("created_by").references(() => users.id),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    currentRevision: integer("current_revision").notNull().default(1),
+  },
+  (t) => [index("delivery_release_notes_movement_idx").on(t.movementId, t.createdAt)]
+);
+
+export const deliveryReleaseNoteRevisions = pgTable(
+  "delivery_release_note_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    releaseNoteId: uuid("release_note_id")
+      .notNull()
+      .references(() => deliveryReleaseNotes.id, { onDelete: "cascade" }),
+    rev: integer("rev").notNull(),
+    // 'generated' (written by Flux) | 'edited' (saved by a person).
+    kind: text("kind").notNull(),
+    content: jsonb("content").$type<ReleaseNotesContent>().notNull(),
+    fileKey: text("file_key").notNull(),
+    fileName: text("file_name").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdBy: text("created_by").references(() => users.id),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("delivery_release_note_revisions_note_rev_idx").on(t.releaseNoteId, t.rev)]
+);
+
+// What a delete leaves behind: who, when, how many files; never the content. No foreign keys (the rows it describes are gone).
+export const deliveryReleaseNoteDeletions = pgTable("delivery_release_note_deletions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  deliveryId: uuid("delivery_id").notNull(),
+  movementId: uuid("movement_id").notNull(),
+  label: text("label").notNull(),
+  deletedBy: text("deleted_by"),
+  deletedByName: text("deleted_by_name"),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+  revisions: integer("revisions").notNull(),
+  files: integer("files").notNull(),
+  // Storage keys that could not be removed from the bucket (retry by hand).
+  failedKeys: text("failed_keys")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+});
+
+export type DeliveryReleaseNote = typeof deliveryReleaseNotes.$inferSelect;
+export type DeliveryReleaseNoteRevision = typeof deliveryReleaseNoteRevisions.$inferSelect;

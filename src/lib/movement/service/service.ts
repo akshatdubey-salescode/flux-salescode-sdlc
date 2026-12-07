@@ -12,6 +12,7 @@ import {
   deliveryItems,
   deliveryMovementEvents,
   deliveryMovementItems,
+  deliveryReleaseNotes,
   deliveryMovementSignoffs,
   deliveryMovementSnapshots,
   deliveryMovements,
@@ -222,6 +223,8 @@ export interface MovementListItem {
   doneAt: string | null;
   items: number;
   included: number;
+  /** How many release-notes documents the movement has. */
+  releaseNotes: number;
 }
 
 /** Light list of a delivery's movements (no inputs, no checklist). */
@@ -253,6 +256,12 @@ export async function listMovements(deliveryId: string): Promise<MovementListIte
     .where(inArray(deliveryMovementItems.movementId, rows.map((r) => r.id)))
     .groupBy(deliveryMovementItems.movementId);
   const byId = new Map(counts.map((c) => [c.movementId, c]));
+  const noteCounts = await db
+    .select({ movementId: deliveryReleaseNotes.movementId, n: count() })
+    .from(deliveryReleaseNotes)
+    .where(inArray(deliveryReleaseNotes.movementId, rows.map((r) => r.id)))
+    .groupBy(deliveryReleaseNotes.movementId);
+  const notesById = new Map(noteCounts.map((c) => [c.movementId, Number(c.n)]));
   return rows.map((r) => ({
     id: r.id,
     environment: r.environment,
@@ -263,6 +272,7 @@ export async function listMovements(deliveryId: string): Promise<MovementListIte
     doneAt: iso(r.doneAt),
     items: Number(byId.get(r.id)?.total ?? 0),
     included: Number(byId.get(r.id)?.included ?? 0),
+    releaseNotes: notesById.get(r.id) ?? 0,
   }));
 }
 

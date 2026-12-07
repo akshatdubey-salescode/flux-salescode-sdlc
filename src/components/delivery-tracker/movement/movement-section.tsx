@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { toast } from "sonner";
-import { RiRocketLine } from "@remixicon/react";
+import { RiFileTextLine, RiRocketLine } from "@remixicon/react";
 import { Button } from "@/components/ui/button";
 import type { DeliveryWithItems } from "@/lib/deliveries/entries";
 import type { MovementEnvironment } from "@/lib/movement/values";
@@ -120,6 +120,16 @@ export function MovementSection({
                 <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2 py-0.5 text-[11px] text-muted-foreground" data-testid={`movement-chip-${c.env}`} data-status="none">
                   <span className="font-semibold">{c.label}</span> none
                 </span>
+              )}
+              {c.movementId && c.releaseNotes > 0 && (
+                <Link
+                  href={`${movementPagePath(delivery.projectId, delivery.id, c.movementId)}?tab=release-notes`}
+                  aria-label={`Release notes of the ${c.label} movement (${c.releaseNotes})`}
+                  data-testid={`movement-release-notes-${c.env}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] hover:bg-muted"
+                >
+                  <RiFileTextLine className="size-3" /> Release notes ({c.releaseNotes})
+                </Link>
               )}
               {canManage && c.canStart && !closed && (
                 <GuardedButton

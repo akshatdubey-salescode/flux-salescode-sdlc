@@ -16,6 +16,8 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const XLSX_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const DOCX_CONTENT_TYPE =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /** How long a download link stays valid. Short on purpose; links are minted per click. */
 const DOWNLOAD_URL_TTL_SECONDS = 120;
@@ -29,7 +31,8 @@ export type BlobStore = {
   get(key: string): Promise<Buffer>;
   /** Removes the object; a missing object is not an error. */
   delete(key: string): Promise<void>;
-  download(key: string, fileName: string): Promise<Download>;
+  /** `contentType` is the type the browser is told for a presigned link (default: the spreadsheet type used by test-case files). */
+  download(key: string, fileName: string, contentType?: string): Promise<Download>;
 };
 
 export class StorageNotConfiguredError extends Error {
@@ -72,7 +75,7 @@ function s3Store(bucket: string, region: string): BlobStore {
       assertSafeKey(key);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
     },
-    async download(key, fileName) {
+    async download(key, fileName, contentType) {
       assertSafeKey(key);
       const safeName = fileName.replace(/[^A-Za-z0-9._-]+/g, "_");
       const url = await getSignedUrl(
@@ -81,7 +84,7 @@ function s3Store(bucket: string, region: string): BlobStore {
           Bucket: bucket,
           Key: key,
           ResponseContentDisposition: `attachment; filename="${safeName}"`,
-          ResponseContentType: XLSX_CONTENT_TYPE,
+          ResponseContentType: contentType ?? XLSX_CONTENT_TYPE,
         }),
         { expiresIn: DOWNLOAD_URL_TTL_SECONDS },
       );

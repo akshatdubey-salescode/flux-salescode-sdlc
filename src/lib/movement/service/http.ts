@@ -23,12 +23,12 @@ export async function authActor(): Promise<MovementActor> {
   };
 }
 
-export async function readJson(req: Request, required = true): Promise<Record<string, unknown>> {
+export async function readJson(req: Request, required = true, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   // Refuse by the declared size BEFORE reading the body, and again by the real size in BYTES after.
   const declared = Number(req.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) throw new MovementError(413, "Request body is too large", "too_large");
+  if (Number.isFinite(declared) && declared > maxBytes) throw new MovementError(413, "Request body is too large", "too_large");
   const text = await req.text();
-  if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) throw new MovementError(413, "Request body is too large", "too_large");
+  if (Buffer.byteLength(text, "utf8") > maxBytes) throw new MovementError(413, "Request body is too large", "too_large");
   if (!text.trim()) {
     if (required) throw new MovementError(400, "A JSON body is required", "bad_request");
     return {};
