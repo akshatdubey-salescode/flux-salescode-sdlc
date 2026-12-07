@@ -12,6 +12,8 @@ import type { MovementSlot } from "@/lib/movement/values";
 import { api, movementBase } from "./api";
 import type { ChangesResponse, ItemView } from "./api-types";
 import { MovementBranches } from "./movement-branches";
+import { ReleaseNotesTab } from "./release-notes-tab";
+import { releaseNotesBase } from "./release-notes-logic";
 import { MovementChecklist } from "./movement-checklist";
 import { MovementDoneDialog } from "./movement-done-dialog";
 import { MovementEvents } from "./movement-events";
@@ -45,7 +47,7 @@ import {
   type CompletionPlan,
 } from "./view-model";
 
-type Tab = "jiras" | "branches" | "checklist" | "history";
+type Tab = "jiras" | "branches" | "checklist" | "release-notes" | "history";
 
 export interface MovementPageProps {
   projectId: string;
@@ -156,6 +158,10 @@ export function CompletionBanner({ plan, onBack, onReconfirm, autoReturnMs = AUT
 function PageBody({ deliveryId, movementId, jiraBaseUrl, backPath, goBack }: { deliveryId: string; movementId: string; jiraBaseUrl: string | null; backPath: string; goBack: (plan?: CompletionPlan) => void }) {
   const base = movementBase(deliveryId, movementId);
   const [tab, setTab] = useState<Tab>("jiras");
+  // The delivery page links to ?tab=release-notes; read it after the first paint so server and client markup agree.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "release-notes") queueMicrotask(() => setTab("release-notes"));
+  }, []);
   // The checklist (the big payload) is fetched only when a tab shows it (Checklist, Branches: the record's branch hints) or the user can sign.
   const { view, checklist, loading, loadError, loadStatus, checklistLoading, checklistError, refreshUi, serverRefreshing, refresh, reload, retryChecklist, ensureChecklist, dismissRefreshError, receivedAt } = useMovement(deliveryId, movementId, true, tab === "checklist" || tab === "branches");
   const hashNow = view?.movement.hash ?? null;
@@ -397,6 +403,9 @@ function PageBody({ deliveryId, movementId, jiraBaseUrl, backPath, goBack }: { d
             <TabsTrigger value="checklist" data-testid="movement-tab-checklist">
               Checklist{view.checklist.stats.items ? ` (${view.checklist.stats.items})` : ""}
             </TabsTrigger>
+            <TabsTrigger value="release-notes" data-testid="movement-tab-release-notes">
+              Release notes
+            </TabsTrigger>
             <TabsTrigger value="history" data-testid="movement-tab-history">
               History
             </TabsTrigger>
@@ -409,6 +418,10 @@ function PageBody({ deliveryId, movementId, jiraBaseUrl, backPath, goBack }: { d
           </TabsContent>
           <TabsContent value="checklist" className="pt-2">
             <MovementChecklist checklist={checklist} loading={checklistLoading} error={checklistError} onRetry={retryChecklist} exportBase={`${base}/export`} needsRefresh={view.needsRefresh} heading={{ environment: view.movement.environment, deliveryName: view.delivery.name }} summary={{ state: summary, canGenerate: view.me.isManager, onGenerate: (f) => void summary.generate(f), onRetry: summary.retry }} />
+          </TabsContent>
+          {/* forceMount: leaving the tab must not throw away an editor with unsaved changes. */}
+          <TabsContent value="release-notes" forceMount className="pt-2 data-[state=inactive]:hidden">
+            <ReleaseNotesTab notesBase={releaseNotesBase(base)} isManager={view.me.isManager} active={tab === "release-notes"} />
           </TabsContent>
           <TabsContent value="history" className="pt-2">
             <MovementEvents eventsBase={`${base}/events`} refreshKey={view.movement.updatedAt} initial={view.events} />

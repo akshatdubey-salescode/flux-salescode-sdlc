@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { runMovementCheck } from "@/lib/movement/cron";
+import { cleanupDeletedDeliveries } from "@/lib/release-notes/service";
 
 // The periodic check of the environment movements: re-reads the deployment records of the movements
 // that are ready / signed off / in progress (at most 8 per run, 2 at a time, none refreshed in the
@@ -25,8 +26,10 @@ async function handle(req: Request) {
   }
   try {
     const summary = await runMovementCheck();
+    // Release-notes files of deleted deliveries go too (at most 5 documents a run; never throws).
+    const releaseNotesRemoved = await cleanupDeletedDeliveries(5);
     // Non-2xx only when the selection itself failed, so a cron monitor alerts; per-movement errors are counted in the body.
-    return Response.json(summary, { status: summary.selectionFailed ? 500 : 200 });
+    return Response.json({ ...summary, releaseNotesRemoved }, { status: summary.selectionFailed ? 500 : 200 });
   } catch (err) {
     console.error("[cron/movements] error:", err instanceof Error ? err.message.slice(0, 160) : "error");
     return Response.json({ error: "Movement check failed." }, { status: 500 });

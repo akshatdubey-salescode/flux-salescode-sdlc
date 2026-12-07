@@ -179,13 +179,15 @@ export interface EnvChip {
   movementId: string | null;
   /** A cancelled movement does not block a new one. */
   canStart: boolean;
+  /** Release-notes documents of the movement (0 when none or no movement). */
+  releaseNotes: number;
 }
 
 /**
  * One chip per environment from the (newest-first) list of the delivery's movements. The live
  * one (not cancelled) wins; otherwise the newest cancelled one is shown as "cancelled".
  */
-export function envChips(list: ReadonlyArray<Pick<MovementListItem, "id" | "environment" | "status">> | null): EnvChip[] {
+export function envChips(list: ReadonlyArray<Pick<MovementListItem, "id" | "environment" | "status"> & { releaseNotes?: number }> | null): EnvChip[] {
   return ENV_OPTIONS.map(({ value, label }) => {
     const mine = (list ?? []).filter((m) => m.environment === value);
     const live = mine.find((m) => m.status !== "cancelled");
@@ -196,6 +198,7 @@ export function envChips(list: ReadonlyArray<Pick<MovementListItem, "id" | "envi
       status: (pick?.status as MovementStatus | undefined) ?? null,
       movementId: pick?.id ?? null,
       canStart: !live,
+      releaseNotes: pick?.releaseNotes ?? 0,
     };
   });
 }
