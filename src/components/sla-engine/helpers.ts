@@ -5,6 +5,7 @@ export const FIELD_LABELS: Record<string, string> = {
   status: "Status",
   status_category: "Status Category",
   issue_type: "Issue Type",
+  environment: "Environment",
   created_at: "Created Date",
 };
 
@@ -22,6 +23,7 @@ export const CONDITION_FIELDS = [
   { value: "status", label: "Status" },
   { value: "status_category", label: "Status Category" },
   { value: "issue_type", label: "Issue Type" },
+  { value: "environment", label: "Environment" },
   { value: "created_at", label: "Created Date" },
 ] as const;
 

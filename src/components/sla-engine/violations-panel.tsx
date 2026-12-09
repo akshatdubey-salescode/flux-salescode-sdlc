@@ -1,9 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { RiCheckLine, RiShieldLine } from "@remixicon/react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { SLA_ENVIRONMENTS, type SlaEnvironment } from "@/lib/sla/environment";
 import { formatThreshold, formatRelativeTime } from "./helpers";
 import type { SlaViolation } from "./index";
 
@@ -13,7 +21,18 @@ type Props = {
   onDismiss: (id: string) => Promise<void>;
 };
 
-export function ViolationsPanel({ violations, loading, onDismiss }: Props) {
+const ALL_ENVS = "all";
+
+export function ViolationsPanel({ violations: allViolations, loading, onDismiss }: Props) {
+  const [envFilter, setEnvFilter] = useState<string>(ALL_ENVS);
+  // Only offer environments that actually appear in the list.
+  const envOptions = useMemo(
+    () => SLA_ENVIRONMENTS.filter((e) => allViolations.some((v) => v.environment === e)),
+    [allViolations]
+  );
+  const violations =
+    envFilter === ALL_ENVS ? allViolations : allViolations.filter((v) => v.environment === envFilter);
+
   if (loading) {
     return (
       <div className="space-y-2">
@@ -27,7 +46,28 @@ export function ViolationsPanel({ violations, loading, onDismiss }: Props) {
     );
   }
 
-  if (violations.length === 0) {
+  const filterBar = allViolations.length > 0 && (
+    <div className="mb-3 flex items-center gap-2">
+      <span className="text-xs text-zinc-500">Environment</span>
+      <Select value={envFilter} onValueChange={setEnvFilter}>
+        <SelectTrigger size="sm" className="h-7 w-40 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL_ENVS} className="text-xs">
+            All ({allViolations.length})
+          </SelectItem>
+          {envOptions.map((e) => (
+            <SelectItem key={e} value={e} className="text-xs">
+              {e} ({allViolations.filter((v) => v.environment === e).length})
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+
+  if (allViolations.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-zinc-200 p-12 text-center dark:border-zinc-800">
         <RiShieldLine className="mx-auto mb-3 size-8 text-zinc-300 dark:text-zinc-600" />
@@ -42,12 +82,17 @@ export function ViolationsPanel({ violations, loading, onDismiss }: Props) {
   }
 
   return (
+    <div>
+    {filterBar}
     <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
       <table className="w-full text-xs">
         <thead>
           <tr className="border-b border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900">
             <th className="px-4 py-2.5 text-left font-medium text-zinc-500">
               Issue
+            </th>
+            <th className="px-4 py-2.5 text-left font-medium text-zinc-500">
+              Environment
             </th>
             <th className="px-4 py-2.5 text-left font-medium text-zinc-500">
               Rule
@@ -68,8 +113,16 @@ export function ViolationsPanel({ violations, loading, onDismiss }: Props) {
           {violations.map((v) => (
             <ViolationRow key={v.id} violation={v} onDismiss={onDismiss} />
           ))}
+          {violations.length === 0 && (
+            <tr>
+              <td colSpan={7} className="px-4 py-6 text-center text-zinc-400">
+                No open violations in {envFilter}.
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -104,6 +157,9 @@ function ViolationRow({
         <p className="mt-0.5 max-w-xs truncate text-zinc-400">
           {v.issueSummary}
         </p>
+      </td>
+      <td className="px-4 py-3">
+        <EnvironmentPill env={v.environment} />
       </td>
       <td className="px-4 py-3 text-zinc-600 dark:text-zinc-400">
         {v.ruleName}
@@ -153,6 +209,26 @@ function NotificationPill({ status }: { status: string | null }) {
       "dark:bg-red-900/20 dark:text-red-400"
     )}>
       Failed
+    </span>
+  );
+}
+
+const ENV_PILL_CLASS: Partial<Record<SlaEnvironment, string>> = {
+  Production: "bg-red-50 text-red-700 dark:bg-red-900/20 dark:text-red-400",
+  "Demo/Staging": "bg-violet-50 text-violet-700 dark:bg-violet-900/20 dark:text-violet-400",
+  UAT: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/20 dark:text-emerald-400",
+};
+
+function EnvironmentPill({ env }: { env: SlaEnvironment }) {
+  if (env === "Not set") return <span className="text-zinc-400">Not set</span>;
+  return (
+    <span
+      className={cn(
+        "whitespace-nowrap rounded-full px-2 py-0.5 font-medium",
+        ENV_PILL_CLASS[env] ?? "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+      )}
+    >
+      {env}
     </span>
   );
 }

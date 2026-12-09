@@ -22,8 +22,14 @@ function authorized(req: Request): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// POST /api/cron/sla-check
+// GET|POST /api/cron/sla-check — Vercel Cron calls GET (schedule in vercel.json)
 // ---------------------------------------------------------------------------
+
+export const maxDuration = 300; // Vercel caps this to the plan's actual max if lower.
+
+export async function GET(req: Request) {
+  return POST(req);
+}
 
 export async function POST(req: Request) {
   if (!authorized(req)) {

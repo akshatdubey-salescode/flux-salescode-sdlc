@@ -2,6 +2,7 @@ import { eq, and } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { slaRules } from "@/lib/db/schema";
 import { validateConditionTree } from "@/lib/sla/conditions";
+import { checkConditionValues } from "@/lib/sla/field-values";
 import { requireRole } from "@/lib/auth/server";
 
 export async function PATCH(
@@ -48,6 +49,8 @@ export async function PATCH(
         { status: 400 }
       );
     }
+    const valueError = await checkConditionValues(id, body.conditions);
+    if (valueError) return Response.json({ error: valueError }, { status: 400 });
     patch.conditions = body.conditions;
   }
   if (body.thresholdHours !== undefined) patch.thresholdHours = String(body.thresholdHours);

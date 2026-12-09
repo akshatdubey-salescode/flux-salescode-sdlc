@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { slaRules, jiraProjects } from "@/lib/db/schema";
 import { requireRole } from "@/lib/auth/server";
 import { validateConditionTree } from "@/lib/sla/conditions";
+import { checkConditionValues } from "@/lib/sla/field-values";
 
 export async function GET(
   _req: Request,
@@ -72,6 +73,8 @@ export async function POST(
       { status: 400 }
     );
   }
+  const valueError = await checkConditionValues(id, conditions);
+  if (valueError) return Response.json({ error: valueError }, { status: 400 });
 
   if (typeof thresholdHours !== "number" || thresholdHours <= 0) {
     return Response.json({ error: "thresholdHours must be a positive number" }, { status: 400 });

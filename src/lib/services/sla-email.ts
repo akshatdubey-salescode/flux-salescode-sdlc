@@ -2,42 +2,13 @@ import { db } from "@/lib/db";
 import { emailNotifications, slaViolations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import type { ViolationResult } from "./sla-detection";
+import { sendMail } from "@/lib/email/send";
 
-// ---------------------------------------------------------------------------
-// Provider interface — swap Resend for any other provider without changing call sites
-// ---------------------------------------------------------------------------
-
-interface EmailMessage {
-  to: string;
-  subject: string;
-  html: string;
-}
-
-interface EmailProvider {
-  send(msg: EmailMessage): Promise<void>;
-}
-
-function buildResendProvider(): EmailProvider {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error("RESEND_API_KEY is not set");
-
-  return {
-    async send(msg) {
-      const { Resend } = await import("resend");
-      const client = new Resend(apiKey);
-      const { error } = await client.emails.send({
-        from: process.env.EMAIL_FROM ?? "SLA Engine <noreply@example.com>",
-        to: msg.to,
-        subject: msg.subject,
-        html: msg.html,
-      });
-      if (error) throw new Error(error.message);
-    },
-  };
-}
-
-function getProvider(): EmailProvider {
-  return buildResendProvider();
+// Sent through the SalesCode notification service (src/lib/email/send.ts);
+// EMAIL_PROVIDER=resend falls back to Resend.
+async function deliver(msg: { to: string[]; subject: string; html: string }): Promise<void> {
+  const result = await sendMail(msg);
+  if (!result.ok) throw new Error(result.error ?? "Email send failed");
 }
 
 // ---------------------------------------------------------------------------
@@ -92,6 +63,17 @@ function buildDigestHtml(
 
       const cardBorderColor = r.tier === 2 ? "#c0392b" : "#e67e22";
 
+      const env = r.environment;
+      const envColors: Record<string, [string, string]> = {
+        Production: ["#ffebe6", "#bf2600"],
+        "Demo/Staging": ["#eae6ff", "#403294"],
+        UAT: ["#e3fcef", "#006644"],
+      };
+      const [envBg, envFg] = (env && envColors[env]) || ["#f4f5f7", "#42526e"];
+      const envBadge = env
+        ? `<span style="display:inline-block;background:${envBg};color:${envFg};padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px">${env === "Not set" ? "ENV NOT SET" : env.toUpperCase()}</span>`
+        : "";
+
       return `
 <div style="background:#ffffff;border:1px solid #dfe1e6;border-left:4px solid ${cardBorderColor};border-radius:6px;margin-bottom:16px;overflow:hidden">
 
@@ -107,6 +89,7 @@ function buildDigestHtml(
             <td style="padding:0">
               ${tierBadge}
             </td>
+            ${envBadge ? `<td style="padding:0 0 0 6px">${envBadge}</td>` : ""}
           </tr>
         </table>
       </td>
@@ -213,7 +196,6 @@ export async function sendSLADigestEmail(
   recipient: DigestRecipient,
   jiraBaseUrl: string
 ): Promise<{ sent: boolean; error?: string }> {
-  const provider = getProvider();
   const { email, violations } = recipient;
 
   const hasEscalation = violations.some((v) => v.tier === 2);
@@ -227,7 +209,7 @@ export async function sendSLADigestEmail(
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await provider.send({ to: email, subject, html });
+      await deliver({ to: [email], subject, html });
       lastErr = undefined;
       break;
     } catch (err) {

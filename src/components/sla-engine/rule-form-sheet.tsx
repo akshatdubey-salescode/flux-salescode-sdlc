@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback, type KeyboardEvent } from "react";
+import { useState, useEffect, useCallback, type KeyboardEvent } from "react";
 import {
   RiCheckLine,
   RiArrowLeftLine,
@@ -31,7 +31,10 @@ import {
   operatorsForField,
   defaultOperatorForField,
   isDateField,
+  FIELD_LABELS,
 } from "./helpers";
+import { validateConditionValues, type SlaFieldValues } from "@/lib/sla/conditions";
+import { SLA_ENVIRONMENTS } from "@/lib/sla/environment";
 import type { SlaRule } from "./index";
 import type {
   SlaCondition,
@@ -229,10 +232,17 @@ export function RuleFormSheet({ projectId, rule, open, onOpenChange, onSaved }: 
   // Validation
   // ---------------------------------------------------------------------------
 
+  // Same check the API runs on save: every value must be a real Jira value.
+  const conditionValueError = validateConditionValues(conditionTree, {
+    ...(fieldOptions as Partial<SlaFieldValues>),
+    environment: [...SLA_ENVIRONMENTS],
+  } as SlaFieldValues);
+
   function isTreeValid(tree: SlaConditionTree): boolean {
-    return tree.groups.every((g) =>
+    const filled = tree.groups.every((g) =>
       g.conditions.every((c) => c.value.trim().length > 0)
     );
+    return filled && conditionValueError === null;
   }
 
   function canAdvance(): boolean {
@@ -311,7 +321,7 @@ export function RuleFormSheet({ projectId, rule, open, onOpenChange, onSaved }: 
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex flex-col sm:max-w-lg" showCloseButton={false}>
+      <SheetContent side="right" className="flex flex-col data-[side=right]:sm:max-w-2xl" showCloseButton={false}>
         {/* Header */}
         <SheetHeader className="border-b border-zinc-200 px-6 pb-4 dark:border-zinc-800">
           <div className="flex items-start justify-between">
@@ -808,35 +818,20 @@ function ConditionRow({
   onRemove: (gi: number, ci: number) => void;
   selectClass: string;
 }) {
-  const chipInputRef = useRef<HTMLInputElement>(null);
   const isMulti = cond.operator === "in";
-  const valueOptions = fieldOptions[cond.field] ?? [];
-  const multiValues = isMulti
+  // Values must come from the project's real Jira values: detection matches
+  // exactly, so a typed "open" would never match Jira's "Open".
+  const valueOptions = allowedValuesFor(cond.field, fieldOptions);
+  const selected = isMulti
     ? cond.value.split(",").map((v) => v.trim()).filter(Boolean)
-    : [];
-  const [chipInput, setChipInput] = useState("");
-
-  function addChip(val: string) {
-    const trimmed = val.trim();
-    if (!trimmed || multiValues.includes(trimmed)) return;
-    onUpdate(groupIdx, condIdx, { value: [...multiValues, trimmed].join(",") });
-    setChipInput("");
-  }
-
-  function removeChip(chip: string) {
-    const next = multiValues.filter((v) => v !== chip);
-    onUpdate(groupIdx, condIdx, { value: next.join(",") });
-  }
-
-  function handleChipKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addChip(chipInput);
-    } else if (e.key === "Backspace" && !chipInput && multiValues.length > 0) {
-      const next = multiValues.slice(0, -1);
-      onUpdate(groupIdx, condIdx, { value: next.join(",") });
-    }
-  }
+    : cond.value.trim() ? [cond.value.trim()] : [];
+  // Stored values that aren't real Jira values (older rules allowed free text).
+  // Kept visible so they can be seen and removed, never silently dropped.
+  // Wait for options to load so an existing rule doesn't flash as invalid.
+  const invalid =
+    isDateField(cond.field) || valueOptions.length === 0
+      ? []
+      : selected.filter((v) => !valueOptions.includes(v));
 
   return (
     <div className="flex flex-wrap items-start gap-1.5">
@@ -889,58 +884,41 @@ function ConditionRow({
           className="h-7 w-36 text-xs"
         />
       ) : !isMulti ? (
-        valueOptions.length > 0 ? (
-          <select
-            value={cond.value}
-            onChange={(e) => onUpdate(groupIdx, condIdx, { value: e.target.value })}
-            className={cn(selectClass, !cond.value && "text-muted-foreground")}
-          >
-            <option value="">Select…</option>
-            {valueOptions.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <Input
-            value={cond.value}
-            onChange={(e) => onUpdate(groupIdx, condIdx, { value: e.target.value })}
-            placeholder="Value…"
-            className="h-7 w-28 text-xs"
-          />
-        )
-      ) : (
-        <div
-          className="flex min-h-7 cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-input/20 px-2 py-1 text-xs focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30"
-          style={{ minWidth: "8rem" }}
-          onClick={() => chipInputRef.current?.focus()}
+        <select
+          value={cond.value}
+          onChange={(e) => onUpdate(groupIdx, condIdx, { value: e.target.value })}
+          className={cn(
+            selectClass,
+            "min-w-36",
+            !cond.value && "text-muted-foreground",
+            invalid.length > 0 && "border-destructive"
+          )}
         >
-          {multiValues.map((v) => (
-            <span
-              key={v}
-              className="inline-flex items-center gap-0.5 rounded bg-zinc-200 px-1.5 py-0.5 text-[10px] font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200"
-            >
-              {v}
-              <button
-                type="button"
-                onClick={() => removeChip(v)}
-                className="ml-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-              >
-                ×
-              </button>
-            </span>
+          <option value="">{valueOptions.length ? "Select…" : "No values synced"}</option>
+          {invalid.map((v) => (
+            <option key={`invalid-${v}`} value={v}>
+              {v} (not in Jira)
+            </option>
           ))}
-          <input
-            ref={chipInputRef}
-            value={chipInput}
-            onChange={(e) => setChipInput(e.target.value)}
-            onKeyDown={handleChipKeyDown}
-            onBlur={() => chipInput.trim() && addChip(chipInput)}
-            placeholder={multiValues.length === 0 ? "Type + Enter…" : "More…"}
-            className="min-w-16 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-          />
-        </div>
+          {valueOptions.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <MultiSelect
+          options={[
+            ...invalid.map((v) => ({ value: v, label: `${v} (not in Jira)` })),
+            ...valueOptions.map((v) => ({ value: v, label: v })),
+          ]}
+          defaultValue={selected}
+          onValueChange={(vals) => onUpdate(groupIdx, condIdx, { value: vals.join(",") })}
+          placeholder={valueOptions.length ? "Select values…" : "No values synced"}
+          maxCount={4}
+          hideSelectAll
+          className={cn("min-h-7 min-w-56 flex-1 text-xs", invalid.length > 0 && "border-destructive")}
+        />
       )}
 
       {/* Remove button */}
@@ -953,8 +931,28 @@ function ConditionRow({
           <RiCloseLine className="size-3.5" />
         </button>
       )}
+
+      {invalid.length > 0 && (
+        <p className="basis-full text-[10px] text-destructive">
+          {invalid.map((v) => `"${v}"`).join(", ")} {invalid.length > 1 ? "aren't" : "isn't"} a{" "}
+          {FIELD_LABELS[cond.field] ?? cond.field} value in this project (values are case-sensitive)
+          {(() => {
+            const hints = invalid
+              .map((v) => valueOptions.find((o) => o.toLowerCase() === v.toLowerCase()))
+              .filter(Boolean);
+            return hints.length ? `. Did you mean ${hints.map((h) => `"${h}"`).join(", ")}?` : ".";
+          })()}{" "}
+          Remove {invalid.length > 1 ? "them" : "it"} and pick from the list.
+        </p>
+      )}
     </div>
   );
+}
+
+/** Values a condition field may take: the project's synced values, or every environment bucket. */
+function allowedValuesFor(field: string, fieldOptions: Record<string, string[]>): string[] {
+  if (field === "environment") return [...SLA_ENVIRONMENTS];
+  return fieldOptions[field] ?? [];
 }
 
 // ---------------------------------------------------------------------------

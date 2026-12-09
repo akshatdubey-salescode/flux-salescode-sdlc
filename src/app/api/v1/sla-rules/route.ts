@@ -7,6 +7,7 @@ import { loadTokenProjects, selectTokenProjects } from "@/lib/external-api/proje
 import { resolveProjectRefs } from "@/lib/external-api/bugs-params";
 import { conditionTreeToHuman } from "@/components/sla-engine/helpers";
 import { parseCreateSlaRuleBody } from "@/lib/external-api/sla-rules-params";
+import { checkConditionValues } from "@/lib/sla/field-values";
 
 // GET  /api/v1/sla-rules?projects=SC,DEV  — list rules (`bugs:read`).
 //      Docs: src/lib/external-api/docs/sla-violations.ts.
@@ -112,6 +113,8 @@ export async function POST(request: Request) {
     if (!project.isActive) {
       return jsonError(409, "conflict", `Project ${project.key} is inactive; SLA rules can only be added to active projects.`);
     }
+    const valueError = await checkConditionValues(project.id, input.conditions);
+    if (valueError) return jsonError(400, "bad_request", valueError);
 
     const [rule] = await db
       .insert(slaRules)

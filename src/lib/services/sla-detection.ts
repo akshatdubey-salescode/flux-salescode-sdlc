@@ -1,7 +1,9 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
+import { slaEnvironment, type SlaEnvironment } from "@/lib/sla/environment";
 import {
   jiraIssues,
+  jiraProjects,
   slaRules,
   slaViolations,
   type JiraIssue,
@@ -41,7 +43,7 @@ function evaluateCreatedAtCondition(createdAt: Date | null, cond: SlaCondition):
   }
 }
 
-function evaluateCondition(issue: JiraIssue, cond: SlaCondition): boolean {
+function evaluateCondition(issue: JiraIssue, env: SlaEnvironment, cond: SlaCondition): boolean {
   if (cond.field === "created_at") {
     return evaluateCreatedAtCondition(issue.jiraCreatedAt, cond);
   }
@@ -52,6 +54,7 @@ function evaluateCondition(issue: JiraIssue, cond: SlaCondition): boolean {
       case "status_category": return issue.statusCategory ?? null;
       case "issue_type":     return issue.issueType;
       case "priority":       return issue.priority ?? null;
+      case "environment":    return env; // "Not set" is a value of its own
       default:               return null; // "created_at" is handled above and never reaches here
     }
   })();
@@ -70,10 +73,10 @@ function evaluateCondition(issue: JiraIssue, cond: SlaCondition): boolean {
   }
 }
 
-function matchesConditionTree(issue: JiraIssue, tree: SlaConditionTree): boolean {
+function matchesConditionTree(issue: JiraIssue, env: SlaEnvironment, tree: SlaConditionTree): boolean {
   // OR of AND-groups
   return tree.groups.some((group) =>
-    group.conditions.every((cond) => evaluateCondition(issue, cond))
+    group.conditions.every((cond) => evaluateCondition(issue, env, cond))
   );
 }
 
@@ -115,6 +118,8 @@ export type ViolationResult = {
   /** undefined = new violation; SlaViolation id = existing violation needing escalation */
   existingViolationId: string | undefined;
   tier: 1 | 2;
+  /** The issue's environment bucket (Production, Demo/Staging, UAT, Other, Not set). */
+  environment: SlaEnvironment;
 };
 
 // ---------------------------------------------------------------------------
@@ -139,6 +144,16 @@ export async function detectViolations(projectId: string): Promise<ViolationResu
     .select()
     .from(jiraIssues)
     .where(eq(jiraIssues.projectId, projectId));
+
+  const [project] = await db
+    .select({ environmentFieldIds: jiraProjects.environmentFieldIds })
+    .from(jiraProjects)
+    .where(eq(jiraProjects.id, projectId))
+    .limit(1);
+  const envFieldIds = project?.environmentFieldIds ?? null;
+  const envByIssue = new Map(
+    issues.map((i) => [i.id, slaEnvironment(i.customFields as Record<string, unknown> | null, envFieldIds)])
+  );
 
   const now = Date.now();
   const results: ViolationResult[] = [];
@@ -166,7 +181,8 @@ export async function detectViolations(projectId: string): Promise<ViolationResu
 
     for (const issue of issues) {
       // Skip if issue doesn't match this rule's conditions
-      if (!matchesConditionTree(issue, rule.conditions)) continue;
+      const environment = envByIssue.get(issue.id)!;
+      if (!matchesConditionTree(issue, environment, rule.conditions)) continue;
 
       const enteredAt = getEnteredConditionAt(issue, rule);
       const elapsedMs = now - enteredAt.getTime();
@@ -184,6 +200,7 @@ export async function detectViolations(projectId: string): Promise<ViolationResu
             elapsedHours,
             existingViolationId: undefined,
             tier: 1,
+            environment,
           });
         }
       } else {
@@ -200,6 +217,7 @@ export async function detectViolations(projectId: string): Promise<ViolationResu
             elapsedHours,
             existingViolationId: existing.id,
             tier: 1,
+            environment,
           });
         } else if (!alreadyEscalated && elapsedMs >= escalationMs) {
           results.push({
@@ -209,6 +227,7 @@ export async function detectViolations(projectId: string): Promise<ViolationResu
             elapsedHours,
             existingViolationId: existing.id,
             tier: 2,
+            environment,
           });
         }
       }
