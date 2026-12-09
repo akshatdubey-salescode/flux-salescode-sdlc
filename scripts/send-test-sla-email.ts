@@ -1,12 +1,12 @@
 /**
- * Sends sample SLA emails (a breach digest and an escalation) through the
+ * Sends sample SLA rule emails (a breach and an escalation) through the
  * configured email provider (notification service by default). Uses fake
  * rule/issue data and no violation ids, so nothing is written to the database.
  *
- * Run: ./node_modules/.bin/tsx --env-file=.env.local scripts/send-test-sla-email.ts you@example.com
+ * Run: ./node_modules/.bin/tsx --env-file=.env.local scripts/send-test-sla-email.ts to@example.com [cc@example.com ...]
  */
 
-import { sendSLADigestEmail } from "../src/lib/services/sla-email";
+import { sendSlaRuleEmail } from "../src/lib/services/sla-email";
 import type { ViolationResult } from "../src/lib/services/sla-detection";
 
 const H = 3600_000;
@@ -36,13 +36,13 @@ function sample(
 }
 
 async function main() {
-  const to = process.argv[2];
-  if (!to) throw new Error("Usage: send-test-sla-email.ts <recipient>");
+  const [to, ...cc] = process.argv.slice(2);
+  if (!to) throw new Error("Usage: send-test-sla-email.ts <to> [cc...]");
 
   const project = { id: "test-project", name: "SLA Engine Test", jiraBaseUrl: "https://example.atlassian.net" };
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const send = (violations: ViolationResult[]) =>
-    sendSLADigestEmail(project, { email: to, violations, violationIds: new Map() }, appUrl);
+    sendSlaRuleEmail(project, { to, cc, violations, violationIds: new Map() }, appUrl);
 
   const breach = await send([
     sample("TEST-1423", "[TEST] Order sync fails for distributors with more than 500 SKUs", { hours: 76, tier: 1, env: "Production", status: "Open", assignee: "Test Assignee" }),

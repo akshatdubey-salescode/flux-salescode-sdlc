@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   jiraProjects,
@@ -7,7 +7,7 @@ import {
   jiraIssues,
 } from "@/lib/db/schema";
 import { detectViolations } from "@/lib/services/sla-detection";
-import { sendSLADigestEmail, type DigestRecipient } from "@/lib/services/sla-email";
+import { pickRecipients, sendSlaRuleEmail } from "@/lib/services/sla-email";
 import { loadAbsencesByEmail } from "@/lib/keka/absence";
 
 // ---------------------------------------------------------------------------
@@ -136,51 +136,37 @@ export async function POST(req: Request) {
 
       runStats.escalations += violations.filter((v) => v.tier === 2).length;
 
-      // 5. Resolve recipients per violation
-      // recipient email → DigestRecipient
-      const recipientMap = new Map<string, DigestRecipient>();
-
-      function addToRecipient(email: string | null | undefined, v: typeof violations[0]) {
-        if (!email) return;
-        const lower = email.toLowerCase();
-        if (!recipientMap.has(lower)) {
-          recipientMap.set(lower, {
-            email: lower,
-            violations: [],
-            violationIds: new Map(),
-          });
-        }
-        const rec = recipientMap.get(lower)!;
-        rec.violations.push(v);
-
-        const violationDbId = v.existingViolationId ?? newViolationIds.get(`${v.rule.id}:${v.issue.id}`);
-        if (violationDbId) {
-          rec.violationIds.set(`${v.rule.id}:${v.issue.id}`, violationDbId);
-        }
-      }
-
+      // 5. One email per rule per run, with breaches and escalations sent
+      //    separately. Everyone responsible is on the same email (To + Cc)
+      //    so reply-all reaches all of them.
+      const groups = new Map<string, typeof needsNotification>();
       for (const v of needsNotification) {
-        if (v.rule.notifyAssignee) {
-          // Suppress the assignee ping when they're on leave — but still notify
-          // the reporter / additional recipients so the breach isn't ignored.
-          if (onLeave(v.issue.assigneeEmail)) {
-            runStats.assigneesOnLeaveSkipped++;
-          } else {
-            addToRecipient(v.issue.assigneeEmail, v);
-          }
-        }
-        if (v.rule.notifyReporter) addToRecipient(v.issue.reporterEmail, v);
-        for (const email of v.rule.additionalEmails) addToRecipient(email, v);
+        const key = `${v.rule.id}:${v.tier}`;
+        groups.set(key, [...(groups.get(key) ?? []), v]);
       }
 
-      // 6. Send one digest per recipient
-      for (const recipient of recipientMap.values()) {
-        const result = await sendSLADigestEmail(project, recipient, appUrl);
+      // 6. Send
+      for (const rows of groups.values()) {
+        const picked = pickRecipients(rows, onLeave);
+        if (!picked) continue;
+        runStats.assigneesOnLeaveSkipped += picked.assigneesOnLeave;
+
+        const violationIds = new Map<string, string>();
+        for (const v of rows) {
+          const id = v.existingViolationId ?? newViolationIds.get(`${v.rule.id}:${v.issue.id}`);
+          if (id) violationIds.set(`${v.rule.id}:${v.issue.id}`, id);
+        }
+
+        const result = await sendSlaRuleEmail(
+          project,
+          { to: picked.to, cc: picked.cc, violations: rows, violationIds },
+          appUrl
+        );
         if (result.sent) {
           runStats.emailsSent++;
         } else {
           runStats.emailsFailed++;
-          runStats.errors.push(`Email to ${recipient.email}: ${result.error}`);
+          runStats.errors.push(`Email for rule "${rows[0].rule.name}" (to ${picked.to}): ${result.error}`);
         }
       }
     } catch (err) {

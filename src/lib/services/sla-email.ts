@@ -6,7 +6,7 @@ import { sendMail } from "@/lib/email/send";
 
 // Sent through the SalesCode notification service (src/lib/email/send.ts);
 // EMAIL_PROVIDER=resend falls back to Resend.
-async function deliver(msg: { to: string[]; subject: string; html: string }): Promise<void> {
+async function deliver(msg: { to: string[]; cc?: string[]; subject: string; html: string }): Promise<void> {
   const result = await sendMail(msg);
   if (!result.ok) throw new Error(result.error ?? "Email send failed");
 }
@@ -91,15 +91,20 @@ type DigestContext = {
   appUrl: string;
 };
 
+/**
+ * One email per rule per run, so the subject names the project and rule and
+ * carries the count: "[Zydus SFA] P2: 3 issues past SLA". Escalations go out
+ * as their own email.
+ */
 export function buildDigestSubject(projectName: string, rows: ViolationResult[]): string {
-  const escalated = rows.filter((r) => r.tier === 2);
-  const prefix = `[${projectName}]`;
-  if (escalated.length > 0) {
-    const m = sharedMultiplier(escalated);
-    if (rows.length === 1) {
-      return `${prefix} Escalated: ${rows[0].issue.jiraKey} is ${m ? `${m} ` : "far "}past SLA`;
-    }
-    return `${prefix} Escalated: ${rows.length} issues need urgent attention`;
+  const rule = rows[0]?.rule.name ?? "SLA";
+  const prefix = `[${projectName}] ${rule}:`;
+  const escalated = rows.some((r) => r.tier === 2);
+  if (escalated) {
+    const m = sharedMultiplier(rows);
+    return rows.length === 1
+      ? `${prefix} ${rows[0].issue.jiraKey} escalated, ${m ? `${m}` : "far"} past SLA`
+      : `${prefix} ${rows.length} issues escalated`;
   }
   return rows.length === 1
     ? `${prefix} ${rows[0].issue.jiraKey} is past SLA`
@@ -117,9 +122,11 @@ export function buildDigestHtml(ctx: DigestContext, rows: ViolationResult[]): st
   const reviewUrl = `${ctx.appUrl.replace(/\/$/, "")}/projects/${ctx.projectId}?tab=sla-engine`;
 
   const m = sharedMultiplier(escalated);
+  const ruleName = esc(sorted[0]?.rule.name ?? "SLA");
+  const where = `under ${ruleName} in ${project}`;
   const heading = isEscalation
-    ? `<span style="color:${C.red};">Escalated:</span> ${n} ${plural(n, "issue", "issues")} in ${project} ${plural(n, "is", "are")} ${m ? `more than ${m}` : "far"} past ${plural(n, "its", "their")} SLA`
-    : `${n} ${plural(n, "issue", "issues")} in ${project} ${plural(n, "is", "are")} past ${plural(n, "its", "their")} SLA`;
+    ? `<span style="color:${C.red};">Escalated:</span> ${n} ${plural(n, "issue", "issues")} ${where} ${plural(n, "is", "are")} ${m ? `more than ${m}` : "far"} past ${plural(n, "its", "their")} SLA`
+    : `${n} ${plural(n, "issue", "issues")} ${where} ${plural(n, "is", "are")} past ${plural(n, "its", "their")} SLA`;
   const lede = isEscalation
     ? `${plural(n, "This", "These")} already went out as a breach and ${plural(n, "is", "are")} still open. Please act on ${plural(n, "it", "them")} or reassign today.`
     : `${plural(n, "It has", "Each has")} been unresolved longer than its rule allows. An update or a reassignment now keeps it from escalating.`;
@@ -190,7 +197,8 @@ export function buildDigestHtml(ctx: DigestContext, rows: ViolationResult[]): st
   </td></tr>
 
   <tr><td style="padding-top:40px;font-size:12px;line-height:1.6;color:${C.muted};">
-    You're getting this as the assignee, reporter or a listed recipient of the ${rulesText} in ${project}. Rules and recipients live under ${project} &rarr; SLA Engine in Flux.
+    Everyone responsible for these issues is on this email. Reply all to discuss with them.<br>
+    You're on it as an assignee, reporter or listed recipient of the ${rulesText} in ${project}. Rules and recipients live under ${project} &rarr; SLA Engine in Flux.
   </td></tr>
 
 </table>
@@ -200,27 +208,61 @@ export function buildDigestHtml(ctx: DigestContext, rows: ViolationResult[]): st
 </html>`;
 }
 // ---------------------------------------------------------------------------
-// Digest sender — one email per recipient per run
+// Recipients: one email per rule per run, everyone on it together
 // ---------------------------------------------------------------------------
 
-export type DigestRecipient = {
-  email: string;
+export type SlaRuleAlert = {
+  /** Exactly one address: the notification service sends a separate copy per To. */
+  to: string;
+  cc: string[];
   violations: ViolationResult[];
-  /** Map from violation key (ruleId+issueId) to the DB violation row id */
+  /** Map from violation key (ruleId:issueId) to the DB violation row id */
   violationIds: Map<string, string>;
 };
 
 /**
- * Sends one digest email per recipient. On success:
- * - Updates sla_violations.notificationSentAt / escalationNotifiedAt
- * - Inserts into email_notifications audit table
+ * Who gets a rule's email. To is the rule's first additional recipient, else
+ * the assignee of the most overdue issue (skipping anyone on leave), else a
+ * reporter. Everyone else involved goes on Cc, deduped and lower-cased.
+ * Returns null when nobody is left to notify.
  */
-export async function sendSLADigestEmail(
+export function pickRecipients(
+  rows: ViolationResult[],
+  onLeave: (email: string | null | undefined) => boolean
+): { to: string; cc: string[]; assigneesOnLeave: number } | null {
+  if (rows.length === 0) return null;
+  const rule = rows[0].rule;
+  const byOverdue = [...rows].sort((a, b) => overdueHours(b) - overdueHours(a));
+  let assigneesOnLeave = 0;
+
+  const ordered: (string | null | undefined)[] = [...rule.additionalEmails];
+  if (rule.notifyAssignee) {
+    for (const r of byOverdue) {
+      if (!r.issue.assigneeEmail) continue;
+      // On leave: leave them off, but the rest of the rule's people still hear about it.
+      if (onLeave(r.issue.assigneeEmail)) assigneesOnLeave++;
+      else ordered.push(r.issue.assigneeEmail);
+    }
+  }
+  if (rule.notifyReporter) for (const r of byOverdue) ordered.push(r.issue.reporterEmail);
+
+  const all = [...new Set(ordered.map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))];
+  if (all.length === 0) return null;
+  return { to: all[0], cc: all.slice(1), assigneesOnLeave };
+}
+
+/**
+ * Sends one rule's email (To + Cc). On success sets
+ * sla_violations.notificationSentAt / escalationNotifiedAt; either way records
+ * one email_notifications row per recipient per violation.
+ */
+export async function sendSlaRuleEmail(
   project: { id: string; name: string; jiraBaseUrl: string },
-  recipient: DigestRecipient,
+  alert: SlaRuleAlert,
   appUrl: string
 ): Promise<{ sent: boolean; error?: string }> {
-  const { email, violations } = recipient;
+  const { violations } = alert;
+  const recipients = [alert.to, ...alert.cc];
 
   const subject = buildDigestSubject(project.name, violations);
   const html = buildDigestHtml(
@@ -232,7 +274,7 @@ export async function sendSLADigestEmail(
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await deliver({ to: [email], subject, html });
+      await deliver({ to: [alert.to], cc: alert.cc, subject, html });
       lastErr = undefined;
       break;
     } catch (err) {
@@ -243,51 +285,52 @@ export async function sendSLADigestEmail(
     }
   }
 
+  const dbId = (v: ViolationResult) =>
+    v.existingViolationId ?? alert.violationIds.get(`${v.rule.id}:${v.issue.id}`);
+
   if (lastErr !== undefined) {
-    const err = lastErr;
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    for (const v of violations) {
-      const violationDbId = v.existingViolationId ?? recipient.violationIds.get(`${v.rule.id}:${v.issue.id}`);
-      if (violationDbId) {
-        await db.insert(emailNotifications).values({
-          slaViolationId: violationDbId,
-          recipientEmail: email,
-          subject,
-          status: "failed",
-          errorMessage,
-          sentAt: new Date(),
-        });
-      }
-    }
+    const errorMessage = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    const failedAt = new Date();
+    const rowsToInsert = violations.flatMap((v) => {
+      const id = dbId(v);
+      return id
+        ? recipients.map((email) => ({
+            slaViolationId: id,
+            recipientEmail: email,
+            subject,
+            status: "failed",
+            errorMessage,
+            sentAt: failedAt,
+          }))
+        : [];
+    });
+    if (rowsToInsert.length) await db.insert(emailNotifications).values(rowsToInsert);
     return { sent: false, error: errorMessage };
   }
 
   const sentAt = new Date();
-
   for (const v of violations) {
-    const violationDbId = v.existingViolationId ?? recipient.violationIds.get(`${v.rule.id}:${v.issue.id}`);
-    if (!violationDbId) continue;
-
+    const id = dbId(v);
+    if (!id) continue;
     if (v.tier === 1) {
       await db
         .update(slaViolations)
         .set({ notificationSentAt: sentAt, notificationStatus: "sent" })
-        .where(eq(slaViolations.id, violationDbId));
+        .where(eq(slaViolations.id, id));
     } else {
       await db
         .update(slaViolations)
         .set({ escalationNotifiedAt: sentAt })
-        .where(eq(slaViolations.id, violationDbId));
+        .where(eq(slaViolations.id, id));
     }
-
-    await db.insert(emailNotifications).values({
-      slaViolationId: violationDbId,
-      recipientEmail: email,
-      subject,
-      status: "sent",
-      sentAt,
-    });
   }
+  const sentRows = violations.flatMap((v) => {
+    const id = dbId(v);
+    return id
+      ? recipients.map((email) => ({ slaViolationId: id, recipientEmail: email, subject, status: "sent", sentAt }))
+      : [];
+  });
+  if (sentRows.length) await db.insert(emailNotifications).values(sentRows);
 
   return { sent: true };
 }

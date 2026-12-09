@@ -12,7 +12,13 @@
 export type MailAttachment = { filename: string; content: Buffer };
 
 export type Mail = {
+  /**
+   * The notification service sends a separate copy to each `to` address, so
+   * put one address here and everyone else in `cc` when recipients should see
+   * each other and reply-all.
+   */
   to: string[];
+  cc?: string[];
   subject: string;
   html: string;
   /** Plain-text part. Resend sends it; the notification service has no field for it. */
@@ -59,6 +65,8 @@ async function sendViaNotificationService(mail: Mail): Promise<MailResult> {
       type: "EMAIL",
       subject: mail.subject,
       body: mail.html,
+      // One message with these on Cc (supported by the service's EmailPayload).
+      ...(mail.cc?.length ? { cc: mail.cc } : {}),
       ...(mail.attachments?.length
         ? {
             // The service's key is `fileName`; `filename` is silently dropped.
@@ -105,6 +113,7 @@ async function sendViaResend(mail: Mail): Promise<MailResult> {
     const { data, error } = await new Resend(apiKey).emails.send({
       from: process.env.EMAIL_FROM ?? "Flux <noreply@example.com>",
       to: mail.to,
+      ...(mail.cc?.length ? { cc: mail.cc } : {}),
       subject: mail.subject,
       html: mail.html,
       ...(mail.text ? { text: mail.text } : {}),
