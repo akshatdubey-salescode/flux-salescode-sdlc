@@ -36,6 +36,9 @@ export async function POST(req: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // "Review in Flux" link target in the emails.
+  const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? new URL(req.url).origin).replace(/\/$/, "");
+
   const runStats = {
     projectsChecked: 0,
     issuesChecked: 0,
@@ -172,7 +175,7 @@ export async function POST(req: Request) {
 
       // 6. Send one digest per recipient
       for (const recipient of recipientMap.values()) {
-        const result = await sendSLADigestEmail(project.name, recipient, project.jiraBaseUrl);
+        const result = await sendSLADigestEmail(project, recipient, appUrl);
         if (result.sent) {
           runStats.emailsSent++;
         } else {

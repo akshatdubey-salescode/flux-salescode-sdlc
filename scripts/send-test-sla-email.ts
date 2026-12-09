@@ -1,7 +1,7 @@
 /**
- * Sends one sample SLA breach digest through the configured email provider
- * (notification service by default). Uses fake rule/issue data and no
- * violation ids, so nothing is written to the database.
+ * Sends sample SLA emails (a breach digest and an escalation) through the
+ * configured email provider (notification service by default). Uses fake
+ * rule/issue data and no violation ids, so nothing is written to the database.
  *
  * Run: ./node_modules/.bin/tsx --env-file=.env.local scripts/send-test-sla-email.ts you@example.com
  */
@@ -9,32 +9,53 @@
 import { sendSLADigestEmail } from "../src/lib/services/sla-email";
 import type { ViolationResult } from "../src/lib/services/sla-detection";
 
+const H = 3600_000;
+
+function sample(
+  key: string,
+  summary: string,
+  o: { hours: number; tier: 1 | 2; env: string; status: string; assignee: string | null }
+): ViolationResult {
+  return {
+    rule: { id: "test-rule", name: "P2", thresholdHours: "24", escalationMultiplier: "2" },
+    issue: {
+      id: key,
+      jiraKey: key,
+      summary,
+      status: o.status,
+      priority: "P2",
+      issueType: "Bug",
+      assigneeName: o.assignee,
+    },
+    enteredConditionAt: new Date(Date.now() - o.hours * H),
+    elapsedHours: o.hours,
+    existingViolationId: undefined,
+    tier: o.tier,
+    environment: o.env,
+  } as unknown as ViolationResult;
+}
+
 async function main() {
   const to = process.argv[2];
   if (!to) throw new Error("Usage: send-test-sla-email.ts <recipient>");
 
-  const violation = {
-    rule: { id: "test-rule", name: "P2 (test)", thresholdHours: "24" },
-    issue: {
-      id: "test-issue",
-      jiraKey: "TEST-123",
-      summary: "[TEST] SLA email via notification service, please ignore",
-      assigneeName: "Test Assignee",
-    },
-    enteredConditionAt: new Date(Date.now() - 30 * 3600_000),
-    elapsedHours: 30,
-    existingViolationId: undefined,
-    tier: 1,
-    environment: "Production",
-  } as unknown as ViolationResult;
+  const project = { id: "test-project", name: "SLA Engine Test", jiraBaseUrl: "https://example.atlassian.net" };
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const send = (violations: ViolationResult[]) =>
+    sendSLADigestEmail(project, { email: to, violations, violationIds: new Map() }, appUrl);
 
-  const result = await sendSLADigestEmail(
-    "SLA Engine Test",
-    { email: to, violations: [violation], violationIds: new Map() },
-    "https://example.atlassian.net"
-  );
-  console.log(result);
-  process.exit(result.sent ? 0 : 1);
+  const breach = await send([
+    sample("TEST-1423", "[TEST] Order sync fails for distributors with more than 500 SKUs", { hours: 76, tier: 1, env: "Production", status: "Open", assignee: "Test Assignee" }),
+    sample("TEST-1411", "[TEST] Beat plan screen shows yesterday's outlets after midnight", { hours: 26, tier: 1, env: "Demo/Staging", status: "In Progress", assignee: null }),
+  ]);
+  console.log("breach", breach);
+
+  const escalation = await send([
+    sample("TEST-1423", "[TEST] Order sync fails for distributors with more than 500 SKUs", { hours: 104, tier: 2, env: "Production", status: "Open", assignee: "Test Assignee" }),
+  ]);
+  console.log("escalation", escalation);
+
+  process.exit(breach.sent && escalation.sent ? 0 : 1);
 }
 
 main().catch((e) => {
