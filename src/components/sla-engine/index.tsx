@@ -9,6 +9,7 @@ import { RuleFormSheet } from "./rule-form-sheet";
 import { ViolationsPanel } from "./violations-panel";
 import { StakeholdersPanel } from "./stakeholders-panel";
 import type { SlaConditionTree } from "@/lib/db/schema";
+import type { SlaEnvironment } from "@/lib/sla/environment";
 
 export type SlaRule = {
   id: string;
@@ -44,6 +45,7 @@ export type SlaViolation = {
   escalationNotifiedAt: string | null;
   resolvedAt: string | null;
   resolvedReason: string | null;
+  environment: SlaEnvironment;
 };
 
 type Stakeholder = {

@@ -2,48 +2,20 @@ import { db } from "@/lib/db";
 import { emailNotifications, slaViolations } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 import type { ViolationResult } from "./sla-detection";
+import { sendMail } from "@/lib/email/send";
 
-// ---------------------------------------------------------------------------
-// Provider interface — swap Resend for any other provider without changing call sites
-// ---------------------------------------------------------------------------
-
-interface EmailMessage {
-  to: string;
-  subject: string;
-  html: string;
-}
-
-interface EmailProvider {
-  send(msg: EmailMessage): Promise<void>;
-}
-
-function buildResendProvider(): EmailProvider {
-  const apiKey = process.env.RESEND_API_KEY;
-  if (!apiKey) throw new Error("RESEND_API_KEY is not set");
-
-  return {
-    async send(msg) {
-      const { Resend } = await import("resend");
-      const client = new Resend(apiKey);
-      const { error } = await client.emails.send({
-        from: process.env.EMAIL_FROM ?? "SLA Engine <noreply@example.com>",
-        to: msg.to,
-        subject: msg.subject,
-        html: msg.html,
-      });
-      if (error) throw new Error(error.message);
-    },
-  };
-}
-
-function getProvider(): EmailProvider {
-  return buildResendProvider();
+// Sent through the SalesCode notification service (src/lib/email/send.ts);
+// EMAIL_PROVIDER=resend falls back to Resend.
+async function deliver(msg: { to: string[]; cc?: string[]; subject: string; html: string }): Promise<void> {
+  const result = await sendMail(msg);
+  if (!result.ok) throw new Error(result.error ?? "Email send failed");
 }
 
 // ---------------------------------------------------------------------------
 // Formatting helpers
 // ---------------------------------------------------------------------------
 
+/** Long form for thresholds: "45 mins", "4 hrs", "1 day 6 hrs". */
 function formatDuration(hours: number): string {
   const totalMins = Math.round(hours * 60);
   if (totalMins < 60) return `${totalMins} min${totalMins !== 1 ? "s" : ""}`;
@@ -61,173 +33,237 @@ function formatDuration(hours: number): string {
     : `${d} day${d !== 1 ? "s" : ""} ${rh} hr${rh !== 1 ? "s" : ""}`;
 }
 
-// ---------------------------------------------------------------------------
-// Email HTML builder
-// ---------------------------------------------------------------------------
+/** Compact form for "how far over": "40m", "9h", "2d 4h". */
+function formatShort(hours: number): string {
+  const totalMins = Math.max(0, Math.round(hours * 60));
+  if (totalMins < 60) return `${totalMins}m`;
+  const h = Math.floor(totalMins / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  const rh = h % 24;
+  return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
+}
 
-function buildDigestHtml(
-  projectName: string,
-  rows: ViolationResult[],
-  isEscalation: boolean,
-  jiraBaseUrl: string
-): string {
-  const sorted = [...rows].sort((a, b) => (a.tier > b.tier ? -1 : 1));
+function esc(s: string | null | undefined): string {
+  return (s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
-  const headerColor = isEscalation ? "#c0392b" : "#e67e22";
-  const headerLabel = isEscalation ? "ESCALATION ALERT" : "SLA BREACH ALERT";
+/** Keep short metadata ("In Progress", a person's name) on one line. */
+const nowrap = (s: string) => esc(s).replace(/ /g, "&nbsp;");
 
-  const cardsHtml = sorted
-    .map((r) => {
-      const threshold = parseFloat(r.rule.thresholdHours);
-      const delay = Math.max(0, r.elapsedHours - threshold);
-      const jiraUrl = `${jiraBaseUrl.replace(/\/$/, "")}/browse/${r.issue.jiraKey}`;
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-      const assignee = r.issue.assigneeName?.trim() || "Unassigned";
-      const isUnassigned = !r.issue.assigneeName?.trim();
+function overdueHours(r: ViolationResult): number {
+  return Math.max(0, r.elapsedHours - parseFloat(r.rule.thresholdHours));
+}
 
-      const tierBadge =
-        r.tier === 2
-          ? `<span style="display:inline-block;background:#c0392b;color:#fff;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px">ESCALATION</span>`
-          : `<span style="display:inline-block;background:#e67e22;color:#fff;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;letter-spacing:0.5px">BREACHED</span>`;
-
-      const cardBorderColor = r.tier === 2 ? "#c0392b" : "#e67e22";
-
-      return `
-<div style="background:#ffffff;border:1px solid #dfe1e6;border-left:4px solid ${cardBorderColor};border-radius:6px;margin-bottom:16px;overflow:hidden">
-
-  <!-- Card top: key + badge -->
-  <table style="width:100%;border-collapse:collapse">
-    <tr>
-      <td style="padding:16px 20px">
-        <table style="border-collapse:collapse">
-          <tr>
-            <td style="padding:0 10px 0 0">
-              <span style="font-family:monospace;font-size:13px;font-weight:700;color:#0052cc;background:#deebff;padding:4px 9px;border-radius:4px">${r.issue.jiraKey}</span>
-            </td>
-            <td style="padding:0">
-              ${tierBadge}
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-
-  <!-- Summary -->
-  <div style="padding:0 20px 16px">
-    <p style="margin:0 0 4px;font-size:16px;font-weight:600;color:#172b4d;line-height:1.4">${r.issue.summary}</p>
-    <p style="margin:0;font-size:12px;color:#6b778c">SLA Rule: <strong style="color:#42526e">${r.rule.name}</strong></p>
-  </div>
-
-  <!-- Divider -->
-  <div style="border-top:1px solid #f4f5f7"></div>
-
-  <!-- Time metrics -->
-  <div style="padding:16px 20px">
-    <table style="border-collapse:collapse;width:100%">
-      <tr>
-        <td style="padding:0 32px 0 0;vertical-align:top">
-          <div style="font-size:10px;font-weight:600;color:#97a0af;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Threshold Time</div>
-          <div style="font-size:16px;font-weight:600;color:#42526e">${formatDuration(threshold)}</div>
-        </td>
-        <td style="padding:0 32px 0 0;vertical-align:top">
-          <div style="font-size:10px;font-weight:600;color:#97a0af;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Time Elapsed</div>
-          <div style="font-size:16px;font-weight:600;color:#42526e">${formatDuration(r.elapsedHours)}</div>
-        </td>
-        <td style="padding:0;vertical-align:top">
-          <div style="font-size:10px;font-weight:600;color:#97a0af;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:6px">Delay</div>
-          <div style="font-size:16px;font-weight:700;color:#c0392b">${formatDuration(delay)} late</div>
-        </td>
-      </tr>
-    </table>
-  </div>
-
-  <!-- Divider -->
-  <div style="border-top:1px solid #f4f5f7"></div>
-
-  <!-- Assignee + CTA -->
-  <div style="padding:14px 20px">
-    <table style="border-collapse:collapse;width:100%">
-      <tr>
-        <td style="vertical-align:middle">
-          <span style="font-size:12px;color:#6b778c">Assigned to&nbsp;</span>
-          <span style="font-size:13px;font-weight:600;color:${isUnassigned ? "#97a0af" : "#172b4d"}">${assignee}</span>
-        </td>
-        <td style="text-align:right;vertical-align:middle">
-          <a href="${jiraUrl}" style="display:inline-block;background:#0052cc;color:#ffffff;padding:9px 18px;border-radius:4px;text-decoration:none;font-size:13px;font-weight:600">Open in Jira &rarr;</a>
-        </td>
-      </tr>
-    </table>
-  </div>
-
-</div>`;
-    })
-    .join("");
-
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;background:#f4f5f7;margin:0;padding:32px 16px">
-<div style="max-width:620px;margin:0 auto">
-
-  <!-- Header -->
-  <div style="background:${headerColor};border-radius:8px 8px 0 0;padding:28px 32px">
-    <div style="font-size:11px;font-weight:700;color:rgba(255,255,255,0.75);letter-spacing:1px;text-transform:uppercase;margin-bottom:10px">${headerLabel}</div>
-    <div style="font-size:22px;font-weight:700;color:#ffffff;line-height:1.3;margin-bottom:6px">${projectName}</div>
-    <div style="font-size:14px;color:rgba(255,255,255,0.88)">${sorted.length} issue${sorted.length !== 1 ? "s" : ""} ${isEscalation ? "urgently require" : "require"} your attention</div>
-  </div>
-
-  <!-- Body -->
-  <div style="background:#f4f5f7;padding:20px 0">
-    ${cardsHtml}
-  </div>
-
-  <!-- Footer -->
-  <div style="padding:12px 0 24px;text-align:center">
-    <p style="margin:0;font-size:12px;color:#97a0af">Sent by SLA Engine &bull; Do not reply to this email</p>
-  </div>
-
-</div>
-</body>
-</html>`;
+/** "2×" when every escalated rule shares one multiplier, else null. */
+function sharedMultiplier(rows: ViolationResult[]): string | null {
+  const ms = [...new Set(rows.map((r) => parseFloat(r.rule.escalationMultiplier ?? "2")))];
+  return ms.length === 1 && Number.isFinite(ms[0]) ? `${ms[0]}×` : null;
 }
 
 // ---------------------------------------------------------------------------
-// Digest sender — one email per recipient per run
+// Subject + HTML. Design approved 2026-12-09: a plain message, a ruled issue
+// list, the overdue time as the only accent, one action. Email-safe: tables
+// and inline styles only.
 // ---------------------------------------------------------------------------
 
-export type DigestRecipient = {
-  email: string;
+const C = {
+  text: "#1f2328",
+  body: "#3d444d",
+  muted: "#57606a",
+  faint: "#6e7781",
+  rule: "#e6e8eb",
+  link: "#0969da",
+  red: "#b42318",
+  amber: "#b54708",
+};
+
+type DigestContext = {
+  projectId: string;
+  projectName: string;
+  jiraBaseUrl: string;
+  appUrl: string;
+};
+
+/**
+ * One email per rule per run, so the subject names the project and rule and
+ * carries the count: "[Zydus SFA] P2: 3 issues past SLA". Escalations go out
+ * as their own email.
+ */
+export function buildDigestSubject(projectName: string, rows: ViolationResult[]): string {
+  const rule = rows[0]?.rule.name ?? "SLA";
+  const prefix = `[${projectName}] ${rule}:`;
+  const escalated = rows.some((r) => r.tier === 2);
+  if (escalated) {
+    const m = sharedMultiplier(rows);
+    return rows.length === 1
+      ? `${prefix} ${rows[0].issue.jiraKey} escalated, ${m ? `${m}` : "far"} past SLA`
+      : `${prefix} ${rows.length} issues escalated`;
+  }
+  return rows.length === 1
+    ? `${prefix} ${rows[0].issue.jiraKey} is past SLA`
+    : `${prefix} ${rows.length} issues past SLA`;
+}
+
+export function buildDigestHtml(ctx: DigestContext, rows: ViolationResult[]): string {
+  // Escalations first, then the most overdue.
+  const sorted = [...rows].sort((a, b) => b.tier - a.tier || overdueHours(b) - overdueHours(a));
+  const escalated = sorted.filter((r) => r.tier === 2);
+  const isEscalation = escalated.length > 0;
+  const n = sorted.length;
+  const project = esc(ctx.projectName);
+  const jiraBase = ctx.jiraBaseUrl.replace(/\/$/, "");
+  const reviewUrl = `${ctx.appUrl.replace(/\/$/, "")}/projects/${ctx.projectId}?tab=sla-engine`;
+
+  const m = sharedMultiplier(escalated);
+  const ruleName = esc(sorted[0]?.rule.name ?? "SLA");
+  const where = `under ${ruleName} in ${project}`;
+  const heading = isEscalation
+    ? `<span style="color:${C.red};">Escalated:</span> ${n} ${plural(n, "issue", "issues")} ${where} ${plural(n, "is", "are")} ${m ? `more than ${m}` : "far"} past ${plural(n, "its", "their")} SLA`
+    : `${n} ${plural(n, "issue", "issues")} ${where} ${plural(n, "is", "are")} past ${plural(n, "its", "their")} SLA`;
+  const lede = isEscalation
+    ? `${plural(n, "This", "These")} already went out as a breach and ${plural(n, "is", "are")} still open. Please act on ${plural(n, "it", "them")} or reassign today.`
+    : `${plural(n, "It has", "Each has")} been unresolved longer than its rule allows. An update or a reassignment now keeps it from escalating.`;
+
+  const keys = sorted.map((r) => r.issue.jiraKey);
+  const longest = Math.max(...sorted.map(overdueHours));
+  const preheader = `${keys.slice(0, 3).join(", ")}${keys.length > 3 ? ` and ${keys.length - 3} more` : ""} ${plural(n, "is", "are")} past SLA. Longest is ${formatShort(longest)} over.`;
+
+  const rowsHtml = sorted
+    .map((r) => {
+      const url = `${jiraBase}/browse/${encodeURIComponent(r.issue.jiraKey)}`;
+      const env = r.environment;
+      const envHtml =
+        !env || env === "Not set"
+          ? ""
+          : env === "Production"
+            ? ` &middot; <span style="color:${C.red};font-weight:600;">Production</span>`
+            : ` &middot; ${nowrap(env)}`;
+      const kind = [r.issue.priority, r.issue.issueType].filter(Boolean).join(" ");
+      const assignee = r.issue.assigneeName?.trim();
+      const meta =
+        `<a href="${url}" style="color:${C.link};text-decoration:none;">${esc(r.issue.jiraKey)}</a>` +
+        envHtml +
+        (kind ? ` &middot; ${nowrap(kind)}` : "") +
+        (r.issue.status ? ` &middot; ${nowrap(r.issue.status)}` : "") +
+        ` &middot; ${assignee ? nowrap(assignee) : `<span style="color:${C.faint};">Unassigned</span>`}`;
+      const overColor = r.tier === 2 ? C.red : C.amber;
+
+      return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-bottom:1px solid ${C.rule};"><tr>
+      <td style="padding:16px 16px 16px 0;vertical-align:top;">
+        <a href="${url}" style="font-size:15px;line-height:1.45;font-weight:600;color:${C.text};text-decoration:none;">${esc(r.issue.summary)}</a>
+        <div style="font-size:13px;line-height:1.6;color:${C.muted};padding-top:4px;">${meta}</div>
+      </td>
+      <td align="right" style="padding:16px 0;vertical-align:top;white-space:nowrap;">
+        <div style="font-size:14px;font-weight:600;color:${overColor};">${formatShort(overdueHours(r))} over</div>
+        <div style="font-size:12px;color:${C.muted};padding-top:4px;">SLA ${formatDuration(parseFloat(r.rule.thresholdHours))}</div>
+      </td>
+    </tr></table>`;
+    })
+    .join("");
+
+  const ruleNames = [...new Set(sorted.map((r) => r.rule.name))];
+  const rulesText =
+    ruleNames.map((x) => `<strong style="font-weight:600;color:${C.body};">${esc(x)}</strong>`).join(", ") +
+    ` ${plural(ruleNames.length, "rule", "rules")}`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
+<body style="margin:0;padding:0;background:#ffffff;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;">
+<tr><td align="center" style="padding:40px 24px 48px;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:${C.text};">
+
+  <tr><td style="display:none;font-size:1px;line-height:1px;max-height:0;overflow:hidden;color:#ffffff;">${esc(preheader)}</td></tr>
+
+  <tr><td style="font-size:13px;color:${C.muted};padding-bottom:28px;">Flux SLA Engine</td></tr>
+
+  <tr><td style="font-size:20px;line-height:1.35;font-weight:600;letter-spacing:-0.2px;padding-bottom:8px;">${heading}</td></tr>
+  <tr><td style="font-size:14px;line-height:1.6;color:${C.body};padding-bottom:28px;">${lede}</td></tr>
+
+  <tr><td style="border-top:1px solid ${C.rule};">${rowsHtml}
+  </td></tr>
+
+  <tr><td style="padding-top:28px;">
+    <a href="${reviewUrl}" style="display:inline-block;background:${C.text};color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:10px 18px;border-radius:6px;">Review in Flux</a>
+  </td></tr>
+
+  <tr><td style="padding-top:40px;font-size:12px;line-height:1.6;color:${C.muted};">
+    Everyone responsible for these issues is on this email. Reply all to discuss with them.<br>
+    You're on it as an assignee, reporter or listed recipient of the ${rulesText} in ${project}. Rules and recipients live under ${project} &rarr; SLA Engine in Flux.
+  </td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>`;
+}
+// ---------------------------------------------------------------------------
+// Recipients: one email per rule per run, everyone on it together
+// ---------------------------------------------------------------------------
+
+export type SlaRuleAlert = {
+  /** Exactly one address: the notification service sends a separate copy per To. */
+  to: string;
+  cc: string[];
   violations: ViolationResult[];
-  /** Map from violation key (ruleId+issueId) to the DB violation row id */
+  /** Map from violation key (ruleId:issueId) to the DB violation row id */
   violationIds: Map<string, string>;
 };
 
 /**
- * Sends one digest email per recipient. On success:
- * - Updates sla_violations.notificationSentAt / escalationNotifiedAt
- * - Inserts into email_notifications audit table
+ * Who gets a rule's email. To is the rule's first additional recipient, else
+ * the assignee of the most overdue issue, else a reporter. Everyone else
+ * involved goes on Cc, deduped and lower-cased. Assignees on leave are still
+ * included. Returns null when nobody is left to notify.
  */
-export async function sendSLADigestEmail(
-  projectName: string,
-  recipient: DigestRecipient,
-  jiraBaseUrl: string
+export function pickRecipients(rows: ViolationResult[]): { to: string; cc: string[] } | null {
+  if (rows.length === 0) return null;
+  const rule = rows[0].rule;
+  const byOverdue = [...rows].sort((a, b) => overdueHours(b) - overdueHours(a));
+
+  const ordered: (string | null | undefined)[] = [...rule.additionalEmails];
+  if (rule.notifyAssignee) for (const r of byOverdue) ordered.push(r.issue.assigneeEmail);
+  if (rule.notifyReporter) for (const r of byOverdue) ordered.push(r.issue.reporterEmail);
+
+  const all = [...new Set(ordered.map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))];
+  if (all.length === 0) return null;
+  return { to: all[0], cc: all.slice(1) };
+}
+
+/**
+ * Sends one rule's email (To + Cc). On success sets
+ * sla_violations.notificationSentAt / escalationNotifiedAt; either way records
+ * one email_notifications row per recipient per violation.
+ */
+export async function sendSlaRuleEmail(
+  project: { id: string; name: string; jiraBaseUrl: string },
+  alert: SlaRuleAlert,
+  appUrl: string
 ): Promise<{ sent: boolean; error?: string }> {
-  const provider = getProvider();
-  const { email, violations } = recipient;
+  const { violations } = alert;
+  const recipients = [alert.to, ...alert.cc];
 
-  const hasEscalation = violations.some((v) => v.tier === 2);
-  const subject = hasEscalation
-    ? `[Escalation] ${projectName} — ${violations.length} SLA violation${violations.length !== 1 ? "s" : ""} need urgent attention`
-    : `[SLA Breach] ${projectName} — ${violations.length} issue${violations.length !== 1 ? "s" : ""} need${violations.length === 1 ? "s" : ""} attention`;
-
-  const html = buildDigestHtml(projectName, violations, hasEscalation, jiraBaseUrl);
+  const subject = buildDigestSubject(project.name, violations);
+  const html = buildDigestHtml(
+    { projectId: project.id, projectName: project.name, jiraBaseUrl: project.jiraBaseUrl, appUrl },
+    violations
+  );
 
   const maxAttempts = 3;
   let lastErr: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      await provider.send({ to: email, subject, html });
+      await deliver({ to: [alert.to], cc: alert.cc, subject, html });
       lastErr = undefined;
       break;
     } catch (err) {
@@ -238,51 +274,52 @@ export async function sendSLADigestEmail(
     }
   }
 
+  const dbId = (v: ViolationResult) =>
+    v.existingViolationId ?? alert.violationIds.get(`${v.rule.id}:${v.issue.id}`);
+
   if (lastErr !== undefined) {
-    const err = lastErr;
-    const errorMessage = err instanceof Error ? err.message : String(err);
-    for (const v of violations) {
-      const violationDbId = v.existingViolationId ?? recipient.violationIds.get(`${v.rule.id}:${v.issue.id}`);
-      if (violationDbId) {
-        await db.insert(emailNotifications).values({
-          slaViolationId: violationDbId,
-          recipientEmail: email,
-          subject,
-          status: "failed",
-          errorMessage,
-          sentAt: new Date(),
-        });
-      }
-    }
+    const errorMessage = lastErr instanceof Error ? lastErr.message : String(lastErr);
+    const failedAt = new Date();
+    const rowsToInsert = violations.flatMap((v) => {
+      const id = dbId(v);
+      return id
+        ? recipients.map((email) => ({
+            slaViolationId: id,
+            recipientEmail: email,
+            subject,
+            status: "failed",
+            errorMessage,
+            sentAt: failedAt,
+          }))
+        : [];
+    });
+    if (rowsToInsert.length) await db.insert(emailNotifications).values(rowsToInsert);
     return { sent: false, error: errorMessage };
   }
 
   const sentAt = new Date();
-
   for (const v of violations) {
-    const violationDbId = v.existingViolationId ?? recipient.violationIds.get(`${v.rule.id}:${v.issue.id}`);
-    if (!violationDbId) continue;
-
+    const id = dbId(v);
+    if (!id) continue;
     if (v.tier === 1) {
       await db
         .update(slaViolations)
         .set({ notificationSentAt: sentAt, notificationStatus: "sent" })
-        .where(eq(slaViolations.id, violationDbId));
+        .where(eq(slaViolations.id, id));
     } else {
       await db
         .update(slaViolations)
         .set({ escalationNotifiedAt: sentAt })
-        .where(eq(slaViolations.id, violationDbId));
+        .where(eq(slaViolations.id, id));
     }
-
-    await db.insert(emailNotifications).values({
-      slaViolationId: violationDbId,
-      recipientEmail: email,
-      subject,
-      status: "sent",
-      sentAt,
-    });
   }
+  const sentRows = violations.flatMap((v) => {
+    const id = dbId(v);
+    return id
+      ? recipients.map((email) => ({ slaViolationId: id, recipientEmail: email, subject, status: "sent", sentAt }))
+      : [];
+  });
+  if (sentRows.length) await db.insert(emailNotifications).values(sentRows);
 
   return { sent: true };
 }

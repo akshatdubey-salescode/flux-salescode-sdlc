@@ -65,10 +65,12 @@ The token needs the \`sla-rules:write\` scope. If it is limited to certain proje
 | \`status_category\` | \`equals\`, \`not_equals\`, \`in\` | \`To Do\`, \`In Progress\` or \`Done\` |
 | \`issue_type\` | \`equals\`, \`not_equals\`, \`in\` | Jira issue type, e.g. \`Bug\` |
 | \`priority\` | \`equals\`, \`not_equals\`, \`in\` | Jira priority, e.g. \`P1\` or \`High\` |
+| \`environment\` | \`equals\`, \`not_equals\`, \`in\` | \`Production\`, \`Demo/Staging\`, \`UAT\`, \`Other\` or \`Not set\`. Flux groups the issue's Jira Environment field into these (e.g. "prod", "PRD" → \`Production\`; "staging" → \`Demo/Staging\`) |
 | \`created_at\` | \`on_or_after\`, \`on_or_before\`, \`on_date\` | A date as \`YYYY-MM-DD\` (UTC) |
 
 - For \`in\`, list the values separated by commas: \`"In Progress,In Dev"\`.
 - Text values are compared to the issue's current Jira value **exactly, case-sensitive**. Copy them as Jira shows them. To see the values in use, look at \`status\`, \`priority\` and \`issueType\` in \`GET /api/v1/issues\` (needs \`issues:read\`) or the SLA rules list.
+- Every \`status\`, \`status_category\`, \`issue_type\` and \`priority\` value must already exist on at least one synced issue in the project. Otherwise the request fails with \`400\`, naming the bad value, suggesting the right casing (e.g. \`"open"\` → \`"Open"\`) and listing the valid values.
 
 How the threshold is counted: if the rule has a \`status\` or \`status_category\` condition, time is counted from when the issue entered its current status. Otherwise it is counted from when Flux last synced the issue.
 

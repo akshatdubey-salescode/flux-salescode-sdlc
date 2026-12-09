@@ -115,7 +115,7 @@ Lists the SLA rules defined for each project, so you can see what a violation's 
 How a rule is applied:
 
 - \`conditions\` is an OR of AND-groups: an issue matches when **every** condition in **any one** group holds. \`conditionText\` is the same thing in words.
-- \`field\` is one of \`status\`, \`status_category\`, \`issue_type\`, \`priority\` (compared to the issue's current Jira value, exact and case-sensitive) or \`created_at\` (a \`YYYY-MM-DD\` date, UTC).
+- \`field\` is one of \`status\`, \`status_category\`, \`issue_type\`, \`priority\` (compared to the issue's current Jira value, exact and case-sensitive), \`environment\` (\`Production\`, \`Demo/Staging\`, \`UAT\`, \`Other\` or \`Not set\`) or \`created_at\` (a \`YYYY-MM-DD\` date, UTC).
 - \`operator\` is \`equals\`, \`not_equals\` or \`in\` (comma-separated values) for text fields, and \`on_or_after\`, \`on_or_before\` or \`on_date\` for \`created_at\`.
 - An issue breaches when it has matched for longer than \`thresholdHours\`. If the rule has a \`status\` or \`status_category\` condition, time is counted from when the issue entered its current status. Otherwise it is counted from when Flux last synced the issue.
 - An escalation email goes out at \`escalationHours\` (\`thresholdHours × escalationMultiplier\`).

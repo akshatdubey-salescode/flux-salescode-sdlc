@@ -1,6 +1,7 @@
 import { eq, and, isNull, desc } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { slaViolations, slaRules, jiraIssues } from "@/lib/db/schema";
+import { slaViolations, slaRules, jiraIssues, jiraProjects } from "@/lib/db/schema";
+import { slaEnvironment } from "@/lib/sla/environment";
 import { requireRole } from "@/lib/auth/server";
 
 export async function GET(
@@ -26,6 +27,7 @@ export async function GET(
       issueSummary: jiraIssues.summary,
       issueStatus: jiraIssues.status,
       issuePriority: jiraIssues.priority,
+      issueCustomFields: jiraIssues.customFields,
       enteredConditionAt: slaViolations.enteredConditionAt,
       violatedAt: slaViolations.violatedAt,
       thresholdHoursSnapshot: slaViolations.thresholdHoursSnapshot,
@@ -41,5 +43,17 @@ export async function GET(
     .orderBy(desc(slaViolations.violatedAt))
     .limit(200);
 
-  return Response.json(violations);
+  const [project] = await db
+    .select({ environmentFieldIds: jiraProjects.environmentFieldIds })
+    .from(jiraProjects)
+    .where(eq(jiraProjects.id, id))
+    .limit(1);
+  const envFieldIds = project?.environmentFieldIds ?? null;
+
+  return Response.json(
+    violations.map(({ issueCustomFields, ...v }) => ({
+      ...v,
+      environment: slaEnvironment(issueCustomFields as Record<string, unknown> | null, envFieldIds),
+    }))
+  );
 }

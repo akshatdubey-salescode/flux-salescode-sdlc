@@ -22,3 +22,7 @@ Always prefer shadcn components (`src/components/ui/`) over custom HTML elements
 ## Cache Invalidation
 
 The codebase consistently calls `revalidateTag("tag", "max")`. The `"max"` is a Next.js 16 revalidation profile that uses stale-while-revalidate semantics: tagged data is marked stale and refreshed in the background on next visit, rather than being purged immediately. The single-argument form is deprecated. Always pass `"max"` as the second argument when calling `revalidateTag`.
+
+## Deployment
+
+This project is deployed on Vercel on the **Pro** plan. Assume Pro plan limits and features (not Hobby) for anything Vercel-related.

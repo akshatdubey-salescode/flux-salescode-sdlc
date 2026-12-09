@@ -386,7 +386,7 @@ export const jiraAssigneeChanges = pgTable(
 // SLA condition types — stored as JSONB in sla_rules.conditions
 // ---------------------------------------------------------------------------
 
-export type SlaConditionField = "status" | "status_category" | "issue_type" | "priority" | "created_at";
+export type SlaConditionField = "status" | "status_category" | "issue_type" | "priority" | "environment" | "created_at";
 export type SlaConditionOperator =
   | "equals"
   | "not_equals"
