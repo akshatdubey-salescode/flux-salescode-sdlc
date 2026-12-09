@@ -19,6 +19,7 @@ import {
   SheetDescription,
 } from "@/components/ui/sheet";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { ValueMultiSelect } from "./value-multi-select";
 import { cn } from "@/lib/utils";
 import {
   CONDITION_FIELDS,
@@ -907,17 +908,13 @@ function ConditionRow({
           ))}
         </select>
       ) : (
-        <MultiSelect
-          options={[
-            ...invalid.map((v) => ({ value: v, label: `${v} (not in Jira)` })),
-            ...valueOptions.map((v) => ({ value: v, label: v })),
-          ]}
-          defaultValue={selected}
-          onValueChange={(vals) => onUpdate(groupIdx, condIdx, { value: vals.join(",") })}
-          placeholder={valueOptions.length ? "Select values…" : "No values synced"}
-          maxCount={4}
-          hideSelectAll
-          className={cn("min-h-7 min-w-56 flex-1 text-xs", invalid.length > 0 && "border-destructive")}
+        <ValueMultiSelect
+          options={valueOptions}
+          value={selected}
+          invalid={invalid}
+          onChange={(vals) => onUpdate(groupIdx, condIdx, { value: vals.join(",") })}
+          noun={(FIELD_LABELS[cond.field] ?? "value").toLowerCase()}
+          className={cn("min-w-56 flex-1")}
         />
       )}
 
