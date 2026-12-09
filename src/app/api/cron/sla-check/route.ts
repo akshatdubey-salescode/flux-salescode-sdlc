@@ -8,7 +8,6 @@ import {
 } from "@/lib/db/schema";
 import { detectViolations } from "@/lib/services/sla-detection";
 import { pickRecipients, sendSlaRuleEmail } from "@/lib/services/sla-email";
-import { loadAbsencesByEmail } from "@/lib/keka/absence";
 
 // ---------------------------------------------------------------------------
 // Auth — CRON_SECRET bearer token, no Clerk session required
@@ -46,24 +45,7 @@ export async function POST(req: Request) {
     escalations: 0,
     emailsSent: 0,
     emailsFailed: 0,
-    assigneesOnLeaveSkipped: 0,
     errors: [] as string[],
-  };
-
-  // Keka leave guard — don't ping an assignee who is out. Attendance lags by a
-  // day, so a 2-day window (yesterday + today) is used as a "currently on leave"
-  // proxy. Reporters / additional recipients are still notified. (A proper leave
-  // API would let us suppress proactively; until then this is after-the-fact.)
-  const nowDay = new Date();
-  const todayStr = nowDay.toISOString().slice(0, 10);
-  const yesterdayStr = new Date(nowDay.getTime() - 86_400_000)
-    .toISOString()
-    .slice(0, 10);
-  const recentAbsence = await loadAbsencesByEmail(yesterdayStr, todayStr);
-  const onLeave = (email: string | null | undefined): boolean => {
-    if (!email) return false;
-    const set = recentAbsence.get(email.toLowerCase());
-    return !!set && set.size > 0;
   };
 
   // 1. Load all projects that have at least one active SLA rule
@@ -147,9 +129,8 @@ export async function POST(req: Request) {
 
       // 6. Send
       for (const rows of groups.values()) {
-        const picked = pickRecipients(rows, onLeave);
+        const picked = pickRecipients(rows);
         if (!picked) continue;
-        runStats.assigneesOnLeaveSkipped += picked.assigneesOnLeave;
 
         const violationIds = new Map<string, string>();
         for (const v of rows) {

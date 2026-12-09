@@ -222,33 +222,22 @@ export type SlaRuleAlert = {
 
 /**
  * Who gets a rule's email. To is the rule's first additional recipient, else
- * the assignee of the most overdue issue (skipping anyone on leave), else a
- * reporter. Everyone else involved goes on Cc, deduped and lower-cased.
- * Returns null when nobody is left to notify.
+ * the assignee of the most overdue issue, else a reporter. Everyone else
+ * involved goes on Cc, deduped and lower-cased. Assignees on leave are still
+ * included. Returns null when nobody is left to notify.
  */
-export function pickRecipients(
-  rows: ViolationResult[],
-  onLeave: (email: string | null | undefined) => boolean
-): { to: string; cc: string[]; assigneesOnLeave: number } | null {
+export function pickRecipients(rows: ViolationResult[]): { to: string; cc: string[] } | null {
   if (rows.length === 0) return null;
   const rule = rows[0].rule;
   const byOverdue = [...rows].sort((a, b) => overdueHours(b) - overdueHours(a));
-  let assigneesOnLeave = 0;
 
   const ordered: (string | null | undefined)[] = [...rule.additionalEmails];
-  if (rule.notifyAssignee) {
-    for (const r of byOverdue) {
-      if (!r.issue.assigneeEmail) continue;
-      // On leave: leave them off, but the rest of the rule's people still hear about it.
-      if (onLeave(r.issue.assigneeEmail)) assigneesOnLeave++;
-      else ordered.push(r.issue.assigneeEmail);
-    }
-  }
+  if (rule.notifyAssignee) for (const r of byOverdue) ordered.push(r.issue.assigneeEmail);
   if (rule.notifyReporter) for (const r of byOverdue) ordered.push(r.issue.reporterEmail);
 
   const all = [...new Set(ordered.map((e) => e?.trim().toLowerCase()).filter((e): e is string => !!e))];
   if (all.length === 0) return null;
-  return { to: all[0], cc: all.slice(1), assigneesOnLeave };
+  return { to: all[0], cc: all.slice(1) };
 }
 
 /**

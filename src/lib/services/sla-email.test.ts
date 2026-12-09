@@ -35,45 +35,36 @@ const row = (r: ReturnType<typeof rule>, key: string, o: Opts = {}) =>
     enteredConditionAt: new Date(),
   }) as unknown as ViolationResult;
 
-const nobodyOnLeave = () => false;
-
 test("To is the rule's first additional recipient; everyone else is Cc, deduped", () => {
   const r = rule({ additionalEmails: ["Harleen@salescode.ai", "garima@salescode.ai"] });
   const got = pickRecipients(
     [
       row(r, "A-1", { hours: 30, assignee: "a1@salescode.ai", reporter: "rep@salescode.ai" }),
       row(r, "A-2", { hours: 80, assignee: "a2@salescode.ai", reporter: "garima@salescode.ai" }),
-    ],
-    nobodyOnLeave
+    ]
   );
   assert.deepEqual(got, {
     to: "harleen@salescode.ai",
     cc: ["garima@salescode.ai", "a2@salescode.ai", "a1@salescode.ai", "rep@salescode.ai"],
-    assigneesOnLeave: 0,
   });
 });
 
-test("Without additional recipients, To is the most overdue assignee not on leave", () => {
+test("Without additional recipients, To is the most overdue assignee", () => {
   const r = rule();
-  const onLeave = (e: string | null | undefined) => e === "a2@salescode.ai";
-  const got = pickRecipients(
-    [
-      row(r, "A-1", { hours: 30, assignee: "a1@salescode.ai" }),
-      row(r, "A-2", { hours: 90, assignee: "a2@salescode.ai" }),
-      row(r, "A-3", { hours: 50, assignee: "a3@salescode.ai", reporter: "rep@salescode.ai" }),
-    ],
-    onLeave
-  );
-  assert.equal(got?.to, "a3@salescode.ai");
-  assert.deepEqual(got?.cc, ["a1@salescode.ai", "rep@salescode.ai"]);
-  assert.equal(got?.assigneesOnLeave, 1);
+  const got = pickRecipients([
+    row(r, "A-1", { hours: 30, assignee: "a1@salescode.ai" }),
+    row(r, "A-2", { hours: 90, assignee: "a2@salescode.ai" }),
+    row(r, "A-3", { hours: 50, assignee: "a3@salescode.ai", reporter: "rep@salescode.ai" }),
+  ]);
+  assert.equal(got?.to, "a2@salescode.ai");
+  assert.deepEqual(got?.cc, ["a3@salescode.ai", "a1@salescode.ai", "rep@salescode.ai"]);
 });
 
 test("Falls back to a reporter, and returns null when nobody is left", () => {
   const r = rule();
-  assert.equal(pickRecipients([row(r, "A-1", { reporter: "rep@salescode.ai" })], nobodyOnLeave)?.to, "rep@salescode.ai");
+  assert.equal(pickRecipients([row(r, "A-1", { reporter: "rep@salescode.ai" })])?.to, "rep@salescode.ai");
   const quiet = rule({ notifyAssignee: false, notifyReporter: false });
-  assert.equal(pickRecipients([row(quiet, "A-1", { assignee: "a@salescode.ai" })], nobodyOnLeave), null);
+  assert.equal(pickRecipients([row(quiet, "A-1", { assignee: "a@salescode.ai" })]), null);
 });
 
 test("Subjects lead with project and rule and carry the count", () => {
