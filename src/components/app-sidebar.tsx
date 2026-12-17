@@ -31,6 +31,7 @@ import {
   RiBugLine,
   RiAddBoxLine,
   RiCompass3Line,
+  RiPagesLine,
 } from "@remixicon/react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import {
@@ -95,6 +96,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Dashboard", href: "/home", icon: RiHome3Line },
       { label: "Search", href: "/search", icon: RiSearchLine },
       { label: "Discover", href: "/discover", icon: RiCompass3Line },
+      { label: "Pages", href: "/pages", icon: RiPagesLine },
     ],
   },
   {

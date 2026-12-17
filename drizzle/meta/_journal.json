@@ -743,6 +743,13 @@
       "when": 1796630804870,
       "tag": "0106_release_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1797505131932,
+      "tag": "0107_hosted_pages",
+      "breakpoints": true
     }
   ]
 }

@@ -3420,3 +3420,38 @@ export const deliveryReleaseNoteDeletions = pgTable("delivery_release_note_delet
 
 export type DeliveryReleaseNote = typeof deliveryReleaseNotes.$inferSelect;
 export type DeliveryReleaseNoteRevision = typeof deliveryReleaseNoteRevisions.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Pages — hosted single-file HTML pages, served sandboxed at /p/<slug>.
+// Overview and security model: docs/pages/README.md.
+// ---------------------------------------------------------------------------
+
+export const hostedPages = pgTable(
+  "hosted_pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Stable link name (/p/<slug>): lowercase-kebab, 3–60 chars, never changes.
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    // The whole self-contained HTML file (UTF-8, ≤ 2 MB; see src/lib/pages/core.ts).
+    html: text("html").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    ownerEmail: text("owner_email")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    // Last HTML replace or title/description edit.
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    // Set when an admin takes the page down (it then 404s); cleared on restore.
+    takenDownAt: timestamp("taken_down_at", { withTimezone: true }),
+    takenDownBy: text("taken_down_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("hosted_pages_slug_idx").on(t.slug),
+    index("hosted_pages_owner_idx").on(t.ownerEmail),
+    index("hosted_pages_updated_at_idx").on(t.updatedAt),
+  ]
+);
+
+export type HostedPage = typeof hostedPages.$inferSelect;
