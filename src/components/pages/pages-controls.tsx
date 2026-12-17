@@ -6,11 +6,11 @@ import { RiSearchLine } from "@remixicon/react";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-export function PagesControls({ mineCount }: { mineCount: number }) {
+export function PagesControls({ mineCount, canSeeAll }: { mineCount: number; canSeeAll: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab = params.get("tab") === "mine" ? "mine" : "all";
+  const tab = canSeeAll && params.get("tab") === "all" ? "all" : "mine";
   const [q, setQ] = useState(params.get("q") ?? "");
 
   function update(patch: Record<string, string | null>) {
@@ -34,19 +34,21 @@ export function PagesControls({ mineCount }: { mineCount: number }) {
 
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-zinc-200 pb-4 dark:border-zinc-800">
-      <Tabs value={tab} onValueChange={(v) => update({ tab: v === "mine" ? "mine" : null })}>
-        <TabsList>
-          <TabsTrigger value="all">All pages</TabsTrigger>
-          <TabsTrigger value="mine" className="gap-1.5">
-            Mine
-            {mineCount > 0 && (
-              <span className="rounded-full bg-zinc-200 px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
-                {mineCount}
-              </span>
+      {canSeeAll && (
+        <Tabs value={tab} onValueChange={(v) => update({ tab: v === "all" ? "all" : null })}>
+          <TabsList>
+            <TabsTrigger value="mine" className="gap-1.5">
+              Mine
+              {mineCount > 0 && (
+                <span className="rounded-full bg-zinc-200 px-1.5 text-[10px] font-semibold leading-4 tabular-nums text-zinc-600 dark:bg-zinc-700 dark:text-zinc-300">
+                  {mineCount}
+                </span>
             )}
           </TabsTrigger>
+          <TabsTrigger value="all">All pages</TabsTrigger>
         </TabsList>
       </Tabs>
+      )}
       <div className="relative w-full sm:ml-auto sm:w-72">
         <RiSearchLine size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
         <Input

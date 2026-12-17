@@ -5,6 +5,7 @@ import {
   canDeletePage,
   canEditPage,
   canModeratePages,
+  canSeeAllPages,
   canSeeInList,
   isAcceptedHtmlContentType,
   PAGE_MAX_BYTES,
@@ -123,6 +124,9 @@ test("only the owner can edit; owner or admin can delete; admins moderate", () =
   assert.equal(canModeratePages(other), false);
   assert.equal(canModeratePages(admin), true);
   assert.equal(canModeratePages(superuser), true);
+  assert.equal(canSeeAllPages(other), false);
+  assert.equal(canSeeAllPages(admin), false);
+  assert.equal(canSeeAllPages(superuser), true);
 });
 
 test("taken-down pages are listed only to their owner and admins", () => {

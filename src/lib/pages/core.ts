@@ -172,6 +172,11 @@ export function canModeratePages(user: Pick<Actor, "role">): boolean {
   return hasMinRole(user.role, "ADMIN");
 }
 
+/** Only superusers get the "All pages" tab; everyone else lists just their own pages. */
+export function canSeeAllPages(user: Pick<Actor, "role">): boolean {
+  return hasMinRole(user.role, "SUPERUSER");
+}
+
 /** Owner or admin may delete (admins can also hard-delete, as in Discover). */
 export function canDeletePage(user: Actor, page: Owned): boolean {
   return canEditPage(user, page) || canModeratePages(user);

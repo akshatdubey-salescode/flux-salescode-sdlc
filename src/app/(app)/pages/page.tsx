@@ -7,7 +7,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage } from "@/co
 import { NewPageButton } from "@/components/pages/new-page-button";
 import { PageActions } from "@/components/pages/page-actions";
 import { PagesControls } from "@/components/pages/pages-controls";
-import { canEditPage, canModeratePages, formatBytes, pagePath } from "@/lib/pages/core";
+import { canEditPage, canModeratePages, canSeeAllPages, formatBytes, pagePath } from "@/lib/pages/core";
 import { countMyPages, listPages } from "@/lib/pages/service";
 
 export default async function PagesPage(props: {
@@ -17,7 +17,10 @@ export default async function PagesPage(props: {
   const sp = await props.searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
 
-  const mine = str("tab") === "mine";
+  // "Mine" is the default tab. Only superusers can switch to "All pages"; for
+  // everyone else ?tab=all is ignored and the list stays their own pages.
+  const seeAll = canSeeAllPages(user);
+  const mine = !(seeAll && str("tab") === "all");
   const q = str("q").trim().slice(0, 200);
   const isAdmin = canModeratePages(user);
 
@@ -47,7 +50,7 @@ export default async function PagesPage(props: {
           </p>
         </div>
 
-        <PagesControls mineCount={mineCount} />
+        <PagesControls mineCount={mineCount} canSeeAll={seeAll} />
 
         {pages.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 py-16 text-center dark:border-zinc-700">
