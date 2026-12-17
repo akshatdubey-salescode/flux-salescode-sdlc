@@ -9,9 +9,10 @@ import { SLA_VIOLATIONS_DOC } from "./docs/sla-violations";
 import { SLA_RULES_WRITE_DOC } from "./docs/sla-rules-write";
 import { ISSUES_DOC } from "./docs/issues";
 import { SUPPORT_TICKETS_DOC } from "./docs/support-tickets";
+import { PAGES_WRITE_DOC } from "./docs/pages-write";
 
 export type ExposedRoute = {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   /** Path template, shown in the UI. */
   path: string;
 };
@@ -74,6 +75,14 @@ export const EXPOSED_ENDPOINTS: ExposedEndpoint[] = [
     summary: "Create an SLA rule on a project (by Jira key): conditions, threshold, escalation and who to notify. Rules are attributed to the superuser who created the token.",
     projectScoped: true,
     docs: SLA_RULES_WRITE_DOC,
+  },
+  {
+    scope: "pages:write",
+    title: "Publish pages",
+    routes: [{ method: "PUT", path: "/api/v1/pages/{slug}" }],
+    summary: "Create or replace a hosted HTML page (/p/{slug}) from a script, e.g. to republish a generated report. The body is the raw HTML file (≤ 2 MB). New pages belong to the superuser who created the token, and only that person's pages can be replaced.",
+    projectScoped: false,
+    docs: PAGES_WRITE_DOC,
   },
 ];
 
