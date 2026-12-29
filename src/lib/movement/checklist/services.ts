@@ -18,7 +18,8 @@ export function serviceParts(s: { name: string; note?: string }): Array<{ name: 
   const pieces = s.name.split(/\s+\u00b7\s+/);
   pieces.forEach((piece, i) => {
     const m = /^([^:()]{2,50}):\s*(\S.*)$/.exec(piece.trim());
-    const name = (m ? m[1] : piece).trim().replace(/\s+only$/i, "");
+    // "Saleslens pods" is the Saleslens service
+    const name = (m ? m[1] : piece).trim().replace(/\s+only$/i, "").replace(/\s+pods?$/i, "");
     if (!name || /^(?:no|nothing|none|not|without)\b/i.test(name)) return;
     // "Users log out and in", "The app is an app-store release": a clause, not a service
     if (/^(?:users?|the app|app is|salesreps?|they|it)\b/i.test(name) || /\blog (?:in|out)\b|\bto pick up\b/i.test(name)) return;
@@ -38,10 +39,25 @@ export function serviceParts(s: { name: string; note?: string }): Array<{ name: 
 
 
 const NEGATION_RE = /^(?:no|nothing|none|not|without)\b\s*(?:for\s+|to\s+|a\s+|any\s+)?/i;
+/** "No code to deploy: A, B" / "Nothing to restart for A": the words before the list are not one of its items. */
+const NEGATION_HEAD_RE = /^(?:no|nothing|none|not)\b(?:\s+(?:code|new|service|change[ds]?|build|needed|required|to|deploy(?:ment)?|restart))*\s*(?::|\bfor\b)\s*/i;
+/** A deploy entry whose whole note says it is only restarted: "(restart only)", "(restart, see 12)". */
+const RESTART_ONLY_RE = /^restart(?:\s+only)?(?:\s*[,;]\s*see\b[^,;]*)?$/i;
+
+type Part = { name: string; note?: string };
+/** Rows 2 and 12 as services, with a "(restart only)" entry of row 2 moved to the restarts. The card and the Summary board both use this. */
+export function deployAndRestart(facts: { deploy?: Part[]; restart?: Part[] }): { deploy: Part[]; restart: Part[] } {
+  const all = (facts.deploy ?? []).flatMap(serviceParts);
+  const restartOnly = (p: Part): boolean => RESTART_ONLY_RE.test(splitNote(p.note).note);
+  // the moved note loses its "no bundle restart" remark: it must not cancel this service's own restart
+  const moved = all.filter(restartOnly).map((p) => ({ name: p.name, note: splitNote(p.note).note }));
+  return { deploy: all.filter((p) => !restartOnly(p)), restart: [...(facts.restart ?? []).flatMap(serviceParts), ...moved] };
+}
 
 /** "No bundle, no Slake" / "Nothing for Channel Kart, bundle, UI or app" -> ["bundle", "Slake"] / ["Channel Kart", "bundle", "UI", "app"]. */
 export function negatedItems(clause: string): string[] {
   return clause
+    .replace(NEGATION_HEAD_RE, "")
     .replace(NEGATION_RE, "")
     .split(/\s*(?:,|;|\bor\b|\band\b)\s*/i)
     .map((x) => x.replace(NEGATION_RE, "").replace(/[.\s]+$/, "").trim())
@@ -148,14 +164,15 @@ export function jiraServices(records: ReadonlyArray<{ facts: ServiceFacts }>): J
   };
 
   for (const { facts } of records) {
-    for (const part of (facts.deploy ?? []).flatMap(serviceParts)) {
+    const parts = deployAndRestart(facts);
+    for (const part of parts.deploy) {
       const sn = splitNote(part.note);
       addNegated(sn.negations);
       const e = get(part.name);
       e.deploy = true;
       e.deployNote = noteOf(e.deployNote, sn.note);
     }
-    for (const part of (facts.restart ?? []).flatMap(serviceParts)) {
+    for (const part of parts.restart) {
       const sn = splitNote(part.note);
       addNegated(sn.negations);
       if (sn.noRestart) {

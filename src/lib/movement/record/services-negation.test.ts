@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { jiraServices } from "../checklist/services";
 import { parseDeploymentRecord } from "./parse";
 
 function rowOnly(deploy: string, restart: string) {
@@ -93,5 +94,41 @@ MERGED PRs
     assert.equal(f.deployNotes, undefined);
     assert.deepEqual(f.restart?.map((x) => [x.name, x.note]), [["Channel Kart", "code; properties need cache clear only"], ["Slake Reporting", "executor jar + config reload (how: unknown (devops))"], ["KPI Dashboard UI", "static deploy, users log in again"]]);
     assert.equal(f.restartNotes, undefined);
+  });
+  it("wrapped lines stay one text and 'X: not needed' is not a service", () => {
+    const next = "\n                        ";
+    const f = rowOnly(
+      ["Channelkart Bundle", "No code to deploy: Channel Kart, Claims,", "Reports, Stock, app. channelkart-integration: not needed", "(no core or SDK change)"].join(next),
+      ["Saleslens pods (new build)", "Channel Kart: cache clear or restart after the", "metadata edits", "Redis flush: not needed (comment 1)"].join(next),
+    );
+    assert.deepEqual(names(f.deploy), ["Channelkart Bundle"]);
+    assert.deepEqual(names(f.restart), ["Saleslens pods", "Channel Kart"]);
+    assert.equal(f.restart?.[1].note, "cache clear or restart after the metadata edits");
+    const s = jiraServices([{ facts: f }]);
+    assert.deepEqual(s.services.map((x) => x.name), ["Channel Kart", "Channelkart Bundle", "Saleslens"]);
+    assert.deepEqual(s.notNeeded, ["Claims", "Reports", "Stock", "app", "channelkart-integration", "Redis flush"]);
+  });
+  it("never hides a service: each of these keeps every name that has something to do", () => {
+    const next = "\n                        ";
+    const lines = (...l: string[]) => l.join(next);
+    const listed = (deploy: string, restart = "none") => {
+      const f = rowOnly(deploy, restart);
+      return jiraServices([{ facts: f }]).services.map((x) => `${x.name}:${x.deploy ? "D" : ""}${x.restart ? "R" : ""}`).sort();
+    };
+    assert.deepEqual(listed(lines("Channel Kart: code,", "Stock: code,", "Promo: code")), ["Channel Kart:D", "Promo:D", "Stock:D"]);
+    assert.deepEqual(listed(lines("Stock", "No bundle, no Slake,", "Channel Kart (code)")), ["Channel Kart:D", "Stock:D"]);
+    assert.deepEqual(listed(lines("Channelkart Bundle: no", "Channel Kart (code)")), ["Channel Kart:D"]);
+    assert.deepEqual(listed("Channelkart Bundle: not needed; Stock; Promo"), ["Promo:D", "Stock:D"]);
+    assert.deepEqual(listed("Slake Reporting: no code change, config push only"), ["Slake Reporting:D"]);
+    assert.deepEqual(listed("none", "Channel Kart: no code change, restart to load the new properties"), ["Channel Kart:R"]);
+    assert.deepEqual(listed("none", "Channel Kart: not needed on demo, required on prod"), ["Channel Kart:R"]);
+    assert.deepEqual(listed("Prod-blue (restart)"), ["Prod-blue:R"]);
+    assert.deepEqual(listed("Channel Kart (restart only, no bundle restart)"), ["Channel Kart:R"]);
+    assert.deepEqual(listed("Channel Kart: no deploy (restart only)"), ["Channel Kart:D"]);
+    assert.deepEqual(listed("none", lines("Slake Reporting: not needed", "(but push the config on prod)")), ["Slake Reporting:R"]);
+    assert.deepEqual(listed("none", "Channel Kart: not needed for demo"), ["Channel Kart:R"]);
+    assert.deepEqual(listed(lines("Stock (jar) then", "Channel Kart")), ["Channel Kart:D", "Stock:D"]);
+    const note = jiraServices([{ facts: rowOnly(lines("Channelkart Bundle (jar)", "Stock: not needed", "(no change there)"), "none") }]);
+    assert.deepEqual(note.services, [{ name: "Channelkart Bundle", deploy: true, restart: false, deployNote: "jar" }]);
   });
 });

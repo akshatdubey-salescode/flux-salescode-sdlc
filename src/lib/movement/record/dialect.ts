@@ -16,6 +16,7 @@
  * `normalizeDialect`, so regexes see single-line strings of at most 2000 characters with bounded
  * blank runs.
  */
+import { isKnownService } from "../checklist/normalize";
 import { chainEdges, dedupeEdges, stepFrom } from "./facts";
 import type {
   ConfigRow,
@@ -462,6 +463,50 @@ function looksLikeServiceName(name: string, written: string): boolean {
   return words <= 2 && !(words === 1 && /\sonly$/i.test(written));
 }
 
+/** "Name: ..." at the start of a line: a new entry, never the rest of the line above. */
+const NEW_ENTRY_RE = /^[^,;():]{2,50}:\s/;
+/** A first item with its own bracket ("Channel Kart (code)"): after a comma it is a service of its own. */
+const BRACKETED_ITEM_RE = /^[^,;.:()]{2,60}\(/;
+
+/**
+ * True when the comment wrapped one text over two lines. Deliberately narrow: joining two entries can hide a service,
+ * while leaving a wrapped text in two pieces only adds a junk line.
+ */
+function continuesOnNextLine(prev: string, next: string): boolean {
+  if ((prev.match(/\(/g) ?? []).length > (prev.match(/\)/g) ?? []).length) return true;
+  const n = next.trim();
+  if (NEW_ENTRY_RE.test(n)) return false;
+  // a comma only matters in a list of what is left out ("No code to deploy: A, B,"): other lists read the same line by line
+  if (/,\s*$/.test(prev)) return NEGATIVE_RE.test(prev.split(/\.\s+/).pop()!.trim()) && !BRACKETED_ITEM_RE.test(n);
+  // cut mid-sentence ("restart after the", "...; no"); "App: no" is a complete answer
+  if (/(?:^|\s)(?:the|a|an|of|for|to)\s*$/i.test(prev) || /[;.]\s*no\s*$/i.test(prev)) return true;
+  // "code and", "Stock (jar) then": these may also end an entry, so a service on the next line stays on its own
+  return /(?:^|\s)(?:and|or|after|before|with|plus|then)\s*$/i.test(prev) && !BRACKETED_ITEM_RE.test(n) && !isKnownService(n.split(/[(:,;]/)[0].trim());
+}
+
+/** "X: not needed": the WHOLE answer says X is left out. Anything more ("..., restart") keeps X in the list. */
+// no "for X": "not needed for demo" may well be needed on prod
+const LEFT_OUT_TAIL = "(?:\\s+(?:(?:from|on|in) this (?:ticket|union)|today|yet))?\\.?$";
+const LEFT_OUT_RE = new RegExp(`^(?:not (?:needed|required)|none|nothing|no)${LEFT_OUT_TAIL}`, "i");
+/** Only in row 2: "no code change" says nothing about a restart. */
+const NO_DEPLOY_RE = new RegExp(`^no (?:code )?(?:change|deploy(?:ment)?)s?${LEFT_OUT_TAIL}`, "i");
+
+/** A bracket or remark that asks for something ("(restart only)", "(but push the config)"): the service is not left out. */
+function asksForAction(text: string): boolean {
+  const brackets = text.startsWith("(") ? [text] : (text.match(/\([^()]*\)/g) ?? []);
+  return brackets.some((b) => {
+    const inner = b.replace(/^\(\s*|\s*\)$/g, "");
+    return /\bbut\b/i.test(inner) || (!/^(?:no|comment|see|rule|checked)\b/i.test(inner) && /\b(?:restart|reload|push|clear|deploy|rebuild|refresh|upload|run|apply)\b/i.test(inner));
+  });
+}
+
+function saysLeftOut(segments: string[], row: ReleaseRowId | null | undefined): boolean {
+  const [head, ...rest] = segments;
+  if (/\b(?:but|unless|if|until|except)\b/i.test(segments.join(" ")) || asksForAction(segments.join(" ")) || !rest.every((x) => /^rule\b/i.test(x.trim()))) return false;
+  const t = outsideParens(head).replace(/\s+/g, " ").trim();
+  return LEFT_OUT_RE.test(t) || (row !== "services_restart" && NO_DEPLOY_RE.test(t));
+}
+
 const LIST_SEP = /[;,]\s{0,3}|\s+and\s+|\s+\u00b7\s+|\s+\+\s+/i;
 /** One piece of a service list that can be a service name (not a negation, a sentence start, an owner question or prose). */
 function pieceOk(raw: string): boolean {
@@ -475,11 +520,11 @@ function servicesOfRow(r: ReleaseRow): { services: ServiceFact[]; notes: string[
   const lines = r.lines ?? [r.answer];
   // For "Done: Channel Kart, Stock" the state word is not a service.
   const first = r.state === "done" || r.state === "yes" ? [r.text] : [lines[0]];
-  // a bracket that the comment wrapped over two lines ("(how: unknown (devops)" / ")") is one text again
+  // a line that the comment wrapped (an open bracket, a list cut after a comma, "after the") is one text again
   const joined: string[] = [];
   for (const l of [...first, ...lines.slice(1)]) {
     const prev = joined[joined.length - 1];
-    if (prev !== undefined && (prev.match(/\(/g) ?? []).length > (prev.match(/\)/g) ?? []).length) joined[joined.length - 1] = `${prev} ${l.trim()}`;
+    if (prev !== undefined && continuesOnNextLine(prev, l)) joined[joined.length - 1] = `${prev} ${l.trim()}`;
     else joined.push(l);
   }
   const sentences = joined.flatMap((l) => splitOutsideParens(l, /\.\s{1,3}(?=[A-Z]|[a-z][\w]*[-.][\w.-]*:|[a-z][a-z0-9]*:\s)/));
@@ -503,12 +548,20 @@ function servicesOfRow(r: ReleaseRow): { services: ServiceFact[]; notes: string[
     }
     if (services.length < 30) services.push({ name, ...(svcNote ? { note: capStr(svcNote, 200) } : {}) });
   };
+  // the last entry was "X: not needed": a "(remark)" after it is about X, not about the service before
+  let leftOut: string | null = null;
   for (let sentence of sentences) {
     sentence = trimDot(sentence.replace(/(^|[;,]\s{0,3})(?:extras?|also|plus)\s{0,3}:?\s{1,3}/gi, "$1"));
     // "No bundle, no Slake." / "Nothing for Channel Kart, bundle, UI or app": the whole sentence says what is left out
     if (!sentence) continue;
     // "(the report is a DB query row, no jar; no Slake)" on a line of its own: a remark about the service before it
     const remark = /^\(([^()]*(?:\([^()]*\)[^()]*)*)\)$/.exec(sentence);
+    if (remark && leftOut) {
+      // "Slake Reporting: not needed" / "(but push the config on prod)": it is needed after all
+      if (asksForAction(sentence)) addService(leftOut, remark[1].trim());
+      continue;
+    }
+    leftOut = null;
     if (remark && services.length) {
       const last = services[services.length - 1];
       last.note = capStr([last.note, remark[1].trim()].filter(Boolean).join("; "), 300);
@@ -527,7 +580,15 @@ function servicesOfRow(r: ReleaseRow): { services: ServiceFact[]; notes: string[
         continue;
       }
       if (colon[1].trim().split(/\s+/).length <= 5 && !SENTENCE_START_RE.test(colon[1])) {
-        addService(colon[1], colon[2]);
+        // "Slake Reporting: executors via prod_branch; Flutter app (SFA) build with #74": a known service after ";" is its own entry
+        const [first, ...rest] = splitOutsideParens(colon[2], /;\s{0,3}/);
+        const own = rest.filter((x) => isKnownService(x.split("(")[0].trim()));
+        const about = [first, ...rest.filter((x) => !own.includes(x))];
+        if (saysLeftOut(about, r.id)) {
+          note(`No ${colon[1].trim()}`);
+          leftOut = colon[1];
+        } else addService(colon[1], own.length ? about.join("; ") : colon[2]);
+        for (const x of own) addService(x, "");
         continue;
       }
       // "ckcoedemo only, to restore the state: A (jar), B, C": the lead-in is a note, the rest is the list.
