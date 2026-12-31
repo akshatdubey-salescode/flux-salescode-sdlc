@@ -661,7 +661,8 @@ export function buildRollup(input: ChecklistInput, opts: { checklist?: Checklist
     };
     const none = new JiraSet();
     for (const c of rcs) {
-      for (const s of deployAndRestart(c.f).restart) {
+      const restarted = deployAndRestart(c.f).restart;
+      for (const s of restarted) {
         if (isNoRestart(s.note)) continue; // "Bundle: no separate restart": not restarted
         const svc = canonicalService(s.name);
         const e = get(svc.key, svc.name, svc.rank);
@@ -676,6 +677,8 @@ export function buildRollup(input: ChecklistInput, opts: { checklist?: Checklist
       if (c.f.restartNone) none.add(c.jira);
       if (c.f.downtime === "yes" || c.f.downtime === "no") {
         const targets = c.f.restart?.length ? c.f.restart.flatMap(serviceParts).map((s) => canonicalService(s.name)) : [c.repo ? repoService(c.repo) : null].filter((x): x is NonNullable<typeof x> => !!x);
+        // "(restart only)" in row 2 is restarted too
+        targets.push(...deployAndRestart({ deploy: c.f.deploy }).restart.map((s) => canonicalService(s.name)));
         for (const t of targets) get(t.key, t.name, t.rank)[c.f.downtime].add(c.jira);
       }
     }

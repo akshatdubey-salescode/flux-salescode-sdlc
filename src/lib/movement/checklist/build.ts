@@ -39,6 +39,7 @@ import {
   type ServiceName,
   type ValueSig,
 } from "./normalize";
+import { deployAndRestart } from "./services";
 import {
   MAX_CONFLICTS,
   MAX_ITEMS_PER_SECTION,
@@ -900,6 +901,8 @@ function buildAt(input: ChecklistInput): Checklist {
         const targets: ServiceName[] = f.restart?.length
           ? f.restart.map((s) => canonicalService(s.name))
           : [c.repo ? repoService(c.repo) : null].filter((x): x is ServiceName => !!x);
+        // "(restart only)" in row 2 is restarted too
+        targets.push(...deployAndRestart({ deploy: f.deploy }).restart.map((s) => canonicalService(s.name)));
         for (const t of targets) {
           let d = downtime.get(t.key);
           if (!d) {

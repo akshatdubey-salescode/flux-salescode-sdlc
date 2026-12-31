@@ -90,5 +90,6 @@ export type MovementSummarySource = (typeof MOVEMENT_SUMMARY_SOURCE_VALUES)[numb
  *    a labelled block keeps 150 lines (was 30: the last PRs of a 34-PR union were dropped) and a record lists up to 120 PRs (was 40);
  *    a union record's `supersedes: <comment ids>` also retires the per-PR records it names.
  * 10: service rows: a wrapped list or sentence is one text again; "X: not needed" is not a service; "(restart only)" is a restart, not a deploy.
+ * 11: service rows: a condition ("required on prod") keeps a service listed; a wrap no longer swallows the service on the next line; "bundle (not needed)" is not a deploy.
  */
-export const PARSER_VERSION = 10;
+export const PARSER_VERSION = 11;

@@ -128,6 +128,19 @@ MERGED PRs
     assert.deepEqual(listed("none", lines("Slake Reporting: not needed", "(but push the config on prod)")), ["Slake Reporting:R"]);
     assert.deepEqual(listed("none", "Channel Kart: not needed for demo"), ["Channel Kart:R"]);
     assert.deepEqual(listed(lines("Stock (jar) then", "Channel Kart")), ["Channel Kart:D", "Stock:D"]);
+    // a condition after "not needed" keeps the service: in a bracket, on the next line or in the next sentence
+    for (const answer of [["Channel Kart: not needed (required on prod)"], ["Channel Kart: not needed", "(required on prod)"], ["Channel Kart: not needed. Required on prod"]])
+      assert.ok(listed("none", lines(...answer)).includes("Channel Kart:R"), answer.join(" / "));
+    // a wrap does not swallow the service on the next line
+    assert.deepEqual(listed(lines("Stock", "No bundle, no Slake,", "Channel Kart")), ["Channel Kart:D", "Stock:D"]);
+    assert.deepEqual(listed("none", lines("Stock: restart after the", "Channel Kart (code)")), ["Channel Kart:R", "Stock:R"]);
+    assert.deepEqual(listed(lines("Stock: deploy for", "Channel Kart")), ["Channel Kart:D", "Stock:D"]);
+    // a service id, or a sentence about other services, is never folded into the entry above
+    assert.deepEqual(listed(lines("Channel Kart (code) then", "saleslens-api")), ["Channel Kart:D", "saleslens-api:D"]);
+    assert.ok(listed("Channelkart Bundle: not needed. Only Channel Kart and Stock").includes("Stock:D"));
+    assert.deepEqual(listed(lines("Channel Kart. No bundle for demo and", "Stock")), ["Channel Kart:D", "Stock:D"]);
+    // "(not needed)" and "- not needed" are not a deploy
+    assert.deepEqual(listed(lines("Stock, bundle (not needed)", "UI - not needed")), ["Stock:D"]);
     const note = jiraServices([{ facts: rowOnly(lines("Channelkart Bundle (jar)", "Stock: not needed", "(no change there)"), "none") }]);
     assert.deepEqual(note.services, [{ name: "Channelkart Bundle", deploy: true, restart: false, deployNote: "jar" }]);
   });

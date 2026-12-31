@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildChecklist } from "./build";
+import { buildRollup } from "./rollup";
 import { jira, realJiras, synth } from "./testkit";
-import type { Checklist, ChecklistItem, SectionId } from "./types";
+import type { Checklist, ChecklistInput, ChecklistItem, SectionId } from "./types";
 
 const sec = (cl: Checklist, id: SectionId) => (cl.sections.find((s) => s.id === id) as Checklist["sections"][number]).items;
 const item = (cl: Checklist, id: SectionId, key: string): ChecklistItem => {
@@ -192,6 +193,10 @@ describe("conflicts are surfaced, not merged away", () => {
     assert.equal(item(cl, "restart", "downtime:channel kart").text, "Downtime required for Channel Kart: Yes (CAV-1); No (CAV-2)");
     assert.equal(item(cl, "deploy", "sdk").text, "Bundle SDK build: required (CAV-1); not required (CAV-2)");
     assert.match(item(cl, "deploy", "svc:channel kart").text, /\(from prod_blue_1 \(CAV-1\) \/ hotfix\/x \(CAV-2\)\)$/);
+    // "restart only" in the deploy row is a restart too, so it carries the downtime warning
+    const only: ChecklistInput = { environment: "prod", branches: [], jiras: [jira("CAV-3", [A({ pr: 3, facts: { deploy: [{ name: "Stock", note: "restart only" }], downtime: "yes" } })])] };
+    assert.equal(item(buildChecklist(only), "restart", "downtime:stock").text, "Downtime required for Stock: Yes");
+    assert.match(buildRollup(only).sections.find((x) => x.id === "restart")?.entries.find((e) => /stock/i.test(e.title))?.line ?? "", /Downtime if CAV-3/);
   });
 
   it("a deploy-order cycle is reported with the offending steps, never silently broken", () => {
