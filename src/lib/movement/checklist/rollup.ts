@@ -11,7 +11,7 @@
  */
 import type { ParsedRecord, RecordFacts, RowState } from "../record";
 import { buildChecklist, cmpJiraKey, effectiveRecords, ROW_SECTION, ROW_WORD, YES_FIRST_IDS } from "./build";
-import { isNoRestart, serviceParts, splitNote } from "./services";
+import { deployAndRestart, isNoRestart, serviceParts, splitNote } from "./services";
 import { branchesCompatible, canonicalService, cap, isPattern, normBranch, normalizeSqlPath, repoService, sig, tidy, valueSig } from "./normalize";
 import type { Checklist, ChecklistInput, ChecklistItem, EnvInfo, ItemSeverity, SectionId } from "./types";
 import { SECTIONS } from "./types";
@@ -602,7 +602,7 @@ export function buildRollup(input: ChecklistInput, opts: { checklist?: Checklist
   {
     const svcs = new Map<string, { name: string; cc: boolean; rank: number; jiras: JiraSet; notes: Map<string, JiraSet> }>();
     for (const c of rcs) {
-      for (const s of (c.f.deploy ?? []).flatMap(serviceParts)) {
+      for (const s of deployAndRestart(c.f).deploy) {
         const svc = canonicalService(s.name);
         let e = svcs.get(svc.key);
         if (!e) svcs.set(svc.key, (e = { name: svc.name, cc: svc.cc, rank: svc.rank, jiras: new JiraSet(), notes: new Map() }));
@@ -661,7 +661,8 @@ export function buildRollup(input: ChecklistInput, opts: { checklist?: Checklist
     };
     const none = new JiraSet();
     for (const c of rcs) {
-      for (const s of (c.f.restart ?? []).flatMap(serviceParts)) {
+      const restarted = deployAndRestart(c.f).restart;
+      for (const s of restarted) {
         if (isNoRestart(s.note)) continue; // "Bundle: no separate restart": not restarted
         const svc = canonicalService(s.name);
         const e = get(svc.key, svc.name, svc.rank);
@@ -676,6 +677,8 @@ export function buildRollup(input: ChecklistInput, opts: { checklist?: Checklist
       if (c.f.restartNone) none.add(c.jira);
       if (c.f.downtime === "yes" || c.f.downtime === "no") {
         const targets = c.f.restart?.length ? c.f.restart.flatMap(serviceParts).map((s) => canonicalService(s.name)) : [c.repo ? repoService(c.repo) : null].filter((x): x is NonNullable<typeof x> => !!x);
+        // "(restart only)" in row 2 is restarted too
+        targets.push(...deployAndRestart({ deploy: c.f.deploy }).restart.map((s) => canonicalService(s.name)));
         for (const t of targets) get(t.key, t.name, t.rank)[c.f.downtime].add(c.jira);
       }
     }
